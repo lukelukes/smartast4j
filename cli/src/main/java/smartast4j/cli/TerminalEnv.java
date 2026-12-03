@@ -26,6 +26,7 @@ public final class TerminalEnv {
     private final Path workingDir;
     private final Path userConfigFile;
     private final Path systemConfigFile;
+    private final Path cacheDir;
     private final boolean stdinTty;
     private final boolean stdoutTty;
     private final boolean stderrTty;
@@ -37,6 +38,7 @@ public final class TerminalEnv {
         this.workingDir = b.workingDir;
         this.userConfigFile = b.userConfigFile;
         this.systemConfigFile = b.systemConfigFile;
+        this.cacheDir = b.cacheDir;
         this.stdinTty = b.stdinTty;
         this.stdoutTty = b.stdoutTty;
         this.stderrTty = b.stderrTty;
@@ -53,13 +55,16 @@ public final class TerminalEnv {
         int cols = detectColumns(env, outTty || errTty);
         boolean utf8 = detectUtf8(env);
         Path cwd = Path.of("").toAbsolutePath().normalize();
-        Path userCfg = resolveUserConfigFile(env, Path.of(System.getProperty("user.home", ".")));
+        Path home = Path.of(System.getProperty("user.home", "."));
+        Path userCfg = resolveUserConfigFile(env, home);
+        Path cacheDir = resolveCacheDir(env, home);
         Path sysCfg = Path.of("/etc/smartast4j/config.properties");
         return builder()
                 .env(env)
                 .workingDir(cwd)
                 .userConfigFile(userCfg)
                 .systemConfigFile(sysCfg)
+                .cacheDir(cacheDir)
                 .stdinTty(inTty)
                 .stdoutTty(outTty)
                 .stderrTty(errTty)
@@ -72,6 +77,12 @@ public final class TerminalEnv {
         String xdg = env.get("XDG_CONFIG_HOME");
         Path base = (xdg != null && !xdg.isBlank()) ? Path.of(xdg) : userHome.resolve(".config");
         return base.resolve("smartast4j").resolve("config.properties");
+    }
+
+    public static Path resolveCacheDir(Map<String, String> env, Path userHome) {
+        String xdg = env.get("XDG_CACHE_HOME");
+        Path base = (xdg != null && !xdg.isBlank()) ? Path.of(xdg) : userHome.resolve(".cache");
+        return base.resolve("smartast4j");
     }
 
     public static Builder builder() {
@@ -106,6 +117,11 @@ public final class TerminalEnv {
 
     public Path systemConfigFile() {
         return systemConfigFile;
+    }
+
+    public Path cacheDir() {
+        if (cacheDir != null) return cacheDir;
+        return resolveCacheDir(env, Path.of(System.getProperty("user.home", ".")));
     }
 
     public boolean stdinTty() {
@@ -173,6 +189,7 @@ public final class TerminalEnv {
         private Path workingDir = Path.of(".").toAbsolutePath().normalize();
         private Path userConfigFile;
         private Path systemConfigFile;
+        private Path cacheDir;
         private boolean stdinTty;
         private boolean stdoutTty;
         private boolean stderrTty;
@@ -203,6 +220,11 @@ public final class TerminalEnv {
 
         public Builder systemConfigFile(Path systemConfigFile) {
             this.systemConfigFile = systemConfigFile;
+            return this;
+        }
+
+        public Builder cacheDir(Path cacheDir) {
+            this.cacheDir = cacheDir;
             return this;
         }
 

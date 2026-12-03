@@ -31,6 +31,16 @@ tasks.processResources {
     }
 }
 
+/** Exposes the Gradle plugin jar (which embeds smartast4j-javac.jar) for :cli auto-indexing. */
+val embedded by configurations.creating {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+}
+
+artifacts {
+    add(embedded.name, tasks.jar)
+}
+
 gradlePlugin {
     plugins {
         create("smartast4j") {
