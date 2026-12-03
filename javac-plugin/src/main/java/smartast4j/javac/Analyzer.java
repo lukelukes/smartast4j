@@ -137,7 +137,9 @@ final class Analyzer implements TaskListener {
                 if (config.graphOut != null) {
                     JsonlCodec.write(graph, config.graphOut);
                 }
-                report(DeadCodeAnalyzer.analyze(graph, config.lint), nodePaths);
+                if (config.lintEnabled) {
+                    report(DeadCodeAnalyzer.analyze(graph, config.lint), nodePaths);
+                }
             }
             default -> {}
         }

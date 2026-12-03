@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
  *   <li>{@code reportBaseDir}: paths in JSON and SARIF reports are made relative to this (usually the repo root).
  *   <li>{@code graphOut}: optional output path for the serialized {@code graph.jsonl} semantic graph.
  *   <li>{@code module}: optional owning module name (e.g. {@code :core}) stamped onto declared graph nodes.
+ *   <li>{@code lint}: whether to run dead-code analysis and emit warnings/reports (default {@code true}).
  *   <li>{@code testSourceSet.<name>}: path-separated source roots of a test source set.
  * </ul>
  */
@@ -42,6 +43,7 @@ final class Config {
     Path reportBaseDir;
     Path graphOut;
     String module;
+    boolean lintEnabled = true;
 
     static Config parse(String... args) {
         Config config = new Config();
@@ -105,6 +107,7 @@ final class Config {
                         value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
             case "graphOut" -> graphOut = value.isBlank() ? null : Path.of(value);
             case "module" -> module = value.isBlank() ? null : value;
+            case "lint" -> lintEnabled = Boolean.parseBoolean(value);
             default -> throw new IllegalArgumentException("SmartAst4j: unknown option '" + key + "'");
         }
     }
