@@ -11,8 +11,14 @@ import java.util.concurrent.Callable;
 @Command(
         name = "show",
         description = "Inspect configuration, index status, or symbol details.",
-        subcommands = {ShowConfigCommand.class},
-        footer = {"", "Examples:", "  smartast4j show config", "  smartast4j show config --json"},
+        subcommands = {ShowConfigCommand.class, ShowIndexCommand.class},
+        footer = {
+            "",
+            "Examples:",
+            "  smartast4j show index",
+            "  smartast4j show config",
+            "  smartast4j show config --json"
+        },
         mixinStandardHelpOptions = false)
 public final class ShowCommand implements Callable<Integer> {
     @ParentCommand

@@ -8,7 +8,14 @@ java {
 
 repositories { mavenCentral() }
 
+/** The gradle-plugin jar (which embeds smartast4j-javac.jar), shipped inside :cli for auto-Gradle indexing. */
+val embeddedGradlePlugin by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
 dependencies {
+    embeddedGradlePlugin(project(path = ":gradle-plugin", configuration = "embedded"))
     implementation(project(":core"))
     implementation(project(":linter"))
     implementation("info.picocli:picocli:4.7.7")
@@ -46,6 +53,13 @@ sourceSets.main {
     resources.srcDir(generateVersionProperties)
 }
 
+tasks.processResources {
+    from(embeddedGradlePlugin) {
+        into("smartast4j")
+        rename { "smartast4j-gradle-plugin.jar" }
+    }
+}
+
 tasks.jar {
     manifest {
         attributes(
@@ -57,4 +71,5 @@ tasks.jar {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("repoRoot", rootProject.projectDir.absolutePath)
 }

@@ -22,12 +22,13 @@ import java.util.concurrent.Callable;
         name = "smartast4j",
         description = "Semantic code search and dead-code analysis for Java projects.",
         versionProvider = VersionProvider.class,
-        subcommands = {ShowCommand.class},
+        subcommands = {ShowCommand.class, BuildCommand.class, CleanCommand.class},
         headerHeading = "Examples:%n",
         header = {
-            "  smartast4j show config",
+            "  smartast4j build index",
+            "  smartast4j show index",
+            "  smartast4j clean index --dry-run",
             "  smartast4j show config --json",
-            "  smartast4j show config -c refresh=false",
             ""
         },
         synopsisHeading = "Usage: ",
