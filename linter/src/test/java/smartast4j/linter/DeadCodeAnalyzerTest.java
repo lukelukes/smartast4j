@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import smartast4j.core.Edge;
 import smartast4j.core.EdgeKind;
 import smartast4j.core.Graph;
+import smartast4j.core.GraphMerger;
 import smartast4j.core.Node;
 import smartast4j.core.NodeKind;
 
@@ -35,10 +36,19 @@ class DeadCodeAnalyzerTest {
                 .addNode(method(
                         "a.App#testOnly()", "a.App", "testOnly", "App.testOnly()", Set.of(), "void", List.of(), 6))
                 .addNode(field("a.App#writeOnly", "a.App", "writeOnly", "App.writeOnly", 7))
-                .addEdge(new Edge("a.App#main(java.lang.String[])", "a.App#live()", EdgeKind.REFERENCES, "main"))
-                .addEdge(new Edge("a.App#deadA()", "a.App#deadB()", EdgeKind.REFERENCES, "main"))
-                .addEdge(new Edge(null, "a.App#writeOnly", EdgeKind.WRITES, "main"))
-                .addEdge(new Edge(null, "a.App#testOnly()", EdgeKind.REFERENCES, "test"))
+                .addEdge(
+                        new Edge("a.App#main(java.lang.String[])", "a.App#live()", EdgeKind.CALLS, FILE, 2, 40, "main"))
+                .addEdge(new Edge("a.App#deadA()", "a.App#deadB()", EdgeKind.CALLS, FILE, 4, 20, "main"))
+                .addEdge(new Edge(
+                        "a.App#main(java.lang.String[])", "a.App#writeOnly", EdgeKind.WRITES, FILE, 2, 50, "main"))
+                .addEdge(new Edge(
+                        "a.AppTest#t()",
+                        "a.App#testOnly()",
+                        EdgeKind.CALLS,
+                        Path.of("/src/test/a/AppTest.java"),
+                        5,
+                        9,
+                        "test"))
                 .build();
 
         List<Reports.Finding> findings = DeadCodeAnalyzer.analyze(graph, new LintConfig());
@@ -75,6 +85,159 @@ class DeadCodeAnalyzerTest {
                 .build();
 
         assertEquals(List.of(), DeadCodeAnalyzer.analyze(graph, new LintConfig()));
+    }
+
+    @Test
+    void keepsCoreMethodAliveWhenCalledFromMergedApiModule() {
+        Path coreFile = Path.of("/core/a/Helper.java");
+        Path apiFile = Path.of("/api/b/ApiMain.java");
+
+        Graph core = Graph.builder()
+                .addNode(new Node(
+                        "a.Helper",
+                        "a.Helper",
+                        NodeKind.CLASS,
+                        "a.Helper",
+                        "Helper",
+                        null,
+                        Set.of("public"),
+                        null,
+                        List.of(),
+                        List.of(),
+                        coreFile,
+                        1,
+                        1,
+                        1,
+                        "main",
+                        ":core",
+                        false,
+                        true,
+                        false,
+                        false))
+                .addNode(new Node(
+                        "a.Helper#usedByApi()",
+                        null,
+                        NodeKind.METHOD,
+                        "Helper.usedByApi()",
+                        "usedByApi",
+                        "a.Helper",
+                        Set.of("public", "static"),
+                        "void",
+                        List.of(),
+                        List.of(),
+                        coreFile,
+                        20,
+                        2,
+                        5,
+                        "main",
+                        ":core",
+                        false,
+                        true,
+                        false,
+                        false))
+                .addNode(new Node(
+                        "a.Helper#trulyUnused()",
+                        null,
+                        NodeKind.METHOD,
+                        "Helper.trulyUnused()",
+                        "trulyUnused",
+                        "a.Helper",
+                        Set.of("public", "static"),
+                        "void",
+                        List.of(),
+                        List.of(),
+                        coreFile,
+                        40,
+                        3,
+                        5,
+                        "main",
+                        ":core",
+                        false,
+                        true,
+                        false,
+                        false))
+                .build();
+
+        Graph api = Graph.builder()
+                .addNode(new Node(
+                        "b.ApiMain",
+                        "b.ApiMain",
+                        NodeKind.CLASS,
+                        "b.ApiMain",
+                        "ApiMain",
+                        null,
+                        Set.of("public"),
+                        null,
+                        List.of(),
+                        List.of(),
+                        apiFile,
+                        1,
+                        1,
+                        1,
+                        "main",
+                        ":api",
+                        false,
+                        true,
+                        false,
+                        false))
+                .addNode(new Node(
+                        "b.ApiMain#main(java.lang.String[])",
+                        null,
+                        NodeKind.METHOD,
+                        "ApiMain.main(String[])",
+                        "main",
+                        "b.ApiMain",
+                        Set.of("public", "static"),
+                        "void",
+                        List.of("java.lang.String[]"),
+                        List.of(),
+                        apiFile,
+                        20,
+                        2,
+                        5,
+                        "main",
+                        ":api",
+                        false,
+                        true,
+                        false,
+                        false))
+                .addNode(new Node(
+                        "a.Helper#usedByApi()",
+                        null,
+                        NodeKind.METHOD,
+                        "Helper.usedByApi()",
+                        "usedByApi",
+                        "a.Helper",
+                        Set.of("public", "static"),
+                        "void",
+                        List.of(),
+                        List.of(),
+                        null,
+                        0,
+                        0,
+                        0,
+                        null,
+                        null,
+                        true,
+                        false,
+                        false,
+                        false))
+                .addEdge(new Edge(
+                        "b.ApiMain#main(java.lang.String[])",
+                        "a.Helper#usedByApi()",
+                        EdgeKind.CALLS,
+                        apiFile,
+                        2,
+                        45,
+                        "main"))
+                .build();
+
+        Graph merged = GraphMerger.merge(core, api);
+        List<Reports.Finding> findings = DeadCodeAnalyzer.analyze(merged, new LintConfig());
+
+        assertEquals(
+                List.of("method Helper.trulyUnused() is never used"),
+                findings.stream().map(Reports.Finding::message).toList());
     }
 
     private static Node type(String id, long pos, int line) {

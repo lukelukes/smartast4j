@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -75,20 +76,40 @@ public final class Graph {
     }
 
     public static final class Builder {
+        private record EdgeKey(String fromId, String toId, EdgeKind kind) {}
+
         private final Map<String, Node> nodes = new LinkedHashMap<>();
         private final Set<Edge> edges = new LinkedHashSet<>();
+        private final Map<EdgeKey, Edge> unlocatedEdges = new HashMap<>();
+        private final Set<EdgeKey> locatedKeys = new HashSet<>();
 
         public Builder addNode(Node node) {
             Node existing = nodes.get(node.id());
-            // Prefer a non-external (declared) node over an external stub.
-            if (existing == null || (existing.external() && !node.external())) {
+            // Prefer declared over external stub, and main over non-main if both are declared.
+            if (existing == null
+                    || (existing.external() && !node.external())
+                    || (!existing.external() && !node.external() && !existing.isMain() && node.isMain())) {
                 nodes.put(node.id(), node);
             }
             return this;
         }
 
         public Builder addEdge(Edge edge) {
-            edges.add(edge);
+            EdgeKey key = new EdgeKey(edge.fromId(), edge.toId(), edge.kind());
+            if (edge.isUnlocated()) {
+                if (locatedKeys.contains(key)) {
+                    return this;
+                }
+                unlocatedEdges.putIfAbsent(key, edge);
+                edges.add(edge);
+            } else {
+                locatedKeys.add(key);
+                Edge prev = unlocatedEdges.remove(key);
+                if (prev != null) {
+                    edges.remove(prev);
+                }
+                edges.add(edge);
+            }
             return this;
         }
 

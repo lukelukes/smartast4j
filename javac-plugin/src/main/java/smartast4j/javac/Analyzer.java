@@ -1,5 +1,6 @@
 package smartast4j.javac;
 
+import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
@@ -9,9 +10,11 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
@@ -26,6 +29,7 @@ import com.sun.source.util.Trees;
 import smartast4j.core.Edge;
 import smartast4j.core.EdgeKind;
 import smartast4j.core.Graph;
+import smartast4j.core.JsonlCodec;
 import smartast4j.core.Node;
 import smartast4j.core.NodeKind;
 import smartast4j.linter.DeadCodeAnalyzer;
@@ -55,33 +59,35 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Extracts a {@link Graph} from one javac compilation, delegates dead-code analysis to {@link DeadCodeAnalyzer}, and
- * emits compiler warnings and reports.
+ * Extracts a rich {@link Graph} from one javac compilation, optionally writes {@code graph.jsonl}, delegates
+ * dead-code analysis to {@link DeadCodeAnalyzer}, and emits compiler warnings and reports.
  */
 final class Analyzer implements TaskListener {
     static final String TAG = "[smartast4j] ";
+
+    private record DeclInfo(String sourceSet, TreePath path, Path file, long position, int line, int column) {}
+
+    private record RawEdge(
+            Element from, Element to, EdgeKind kind, Path file, int line, int column, String sourceSet) {}
 
     private final Trees trees;
     private final Elements elements;
     private final Types types;
     private final Config config;
 
-    private final Set<Element> declared = new LinkedHashSet<>();
-    private final Map<Element, Set<Element>> edges = new HashMap<>();
-    private final Set<Element> written = new HashSet<>();
-    /** Main declarations referenced from test code, with the names of the test source sets referencing them. */
-    private final Map<Element, Set<String>> testReferences = new HashMap<>();
+    /** Declared elements (main and test) mapped to their source set and pre-desugar declaration location. */
+    private final Map<Element, DeclInfo> declared = new LinkedHashMap<>();
 
+    private final List<RawEdge> rawEdges = new ArrayList<>();
     private final Set<Tree> scannedClasses = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<String> enteredTypes = new HashSet<>();
     private final Set<String> analyzedTypes = new HashSet<>();
@@ -115,7 +121,10 @@ final class Analyzer implements TaskListener {
                 analyzedTypes.add(te.getQualifiedName().toString());
                 TreePath path = trees.getPath(te);
                 if (path != null) {
-                    new Collector(config.testSourceSetOf(fileOf(path.getCompilationUnit()))).scan(path, null);
+                    CompilationUnitTree cu = path.getCompilationUnit();
+                    String testSet = config.testSourceSetOf(fileOf(cu));
+                    String sourceSet = testSet != null ? testSet : "main";
+                    new Collector(sourceSet, cu).scan(path, null);
                 }
             }
             case COMPILATION -> {
@@ -125,6 +134,9 @@ final class Analyzer implements TaskListener {
                 if (sawErrors || !analyzedTypes.containsAll(enteredTypes)) return;
                 Map<String, TreePath> nodePaths = new HashMap<>();
                 Graph graph = buildGraph(nodePaths);
+                if (config.graphOut != null) {
+                    JsonlCodec.write(graph, config.graphOut);
+                }
                 report(DeadCodeAnalyzer.analyze(graph, config.lint), nodePaths);
             }
             default -> {}
@@ -135,21 +147,29 @@ final class Analyzer implements TaskListener {
     // Collection
 
     private final class Collector extends TreePathScanner<Void, Void> {
-        /** The declaration that references found right now are attributed to. */
+        /** The declaration that edges found right now are attributed to. */
         private Element origin;
         /** Depth inside local/anonymous classes, whose members are folded into {@link #origin}. */
         private int localDepth;
-        /** Non-null while scanning test code: references are only recorded, nothing is declared. */
-        private final String testSourceSet;
+        /** Source set name for this compilation unit ({@code "main"}, {@code "test"}, ...). */
+        private final String sourceSet;
 
-        Collector(String testSourceSet) {
-            this.testSourceSet = testSourceSet;
+        private final CompilationUnitTree cu;
+        private final Path file;
+        /** Annotation trees directly attached to a declaration (emitted as ANNOTATED_WITH instead of REFERENCES). */
+        private final Set<AnnotationTree> declarationAnnotations = Collections.newSetFromMap(new IdentityHashMap<>());
+        /** Trees already emitted with a specific edge kind so visitIdentifier/visitMemberSelect won't duplicate them. */
+        private final Set<Tree> handled = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        Collector(String sourceSet, CompilationUnitTree cu) {
+            this.sourceSet = sourceSet;
+            this.cu = cu;
+            this.file = fileOf(cu);
         }
 
         @Override
         public Void visitClass(ClassTree tree, Void unused) {
             if (!scannedClasses.add(tree)) return null;
-            if (testSourceSet != null) return super.visitClass(tree, unused);
             Element el = trees.getElement(getCurrentPath());
             if (!(el instanceof TypeElement te)) return super.visitClass(tree, unused);
             NestingKind nesting = te.getNestingKind();
@@ -161,52 +181,158 @@ final class Analyzer implements TaskListener {
                     localDepth--;
                 }
             }
-            declared.add(te);
-            return withOrigin(te, () -> super.visitClass(tree, unused));
+            recordDeclaration(te, getCurrentPath());
+            if (tree.getModifiers() != null) {
+                declarationAnnotations.addAll(tree.getModifiers().getAnnotations());
+            }
+            return withOrigin(te, () -> {
+                if (tree.getExtendsClause() != null) {
+                    recordSupertype(getCurrentPath(), tree.getExtendsClause(), EdgeKind.EXTENDS);
+                }
+                EdgeKind implKind = te.getKind() == ElementKind.INTERFACE ? EdgeKind.EXTENDS : EdgeKind.IMPLEMENTS;
+                for (Tree iface : tree.getImplementsClause()) {
+                    recordSupertype(getCurrentPath(), iface, implKind);
+                }
+                return super.visitClass(tree, unused);
+            });
+        }
+
+        private void recordSupertype(TreePath parentPath, Tree superTree, EdgeKind kind) {
+            TreePath path = new TreePath(parentPath, superTree);
+            Tree leaf = superTree;
+            while (true) {
+                if (leaf instanceof AnnotatedTypeTree at) {
+                    leaf = at.getUnderlyingType();
+                    path = new TreePath(path, leaf);
+                } else if (leaf instanceof ParameterizedTypeTree pt) {
+                    leaf = pt.getType();
+                    path = new TreePath(path, leaf);
+                } else {
+                    break;
+                }
+            }
+            checkError(path);
+            Element target = trees.getElement(path);
+            if (target != null && !target.equals(origin) && isNodeKind(target)) {
+                recordEdge(origin, target, kind, leaf);
+                handled.add(leaf);
+            }
         }
 
         @Override
         public Void visitMethod(MethodTree tree, Void unused) {
-            Element el = localDepth == 0 && testSourceSet == null ? trees.getElement(getCurrentPath()) : null;
+            Element el = localDepth == 0 ? trees.getElement(getCurrentPath()) : null;
             if (el == null) return super.visitMethod(tree, unused);
-            declared.add(el);
+            recordDeclaration(el, getCurrentPath());
+            if (tree.getModifiers() != null) {
+                declarationAnnotations.addAll(tree.getModifiers().getAnnotations());
+            }
             return withOrigin(el, () -> super.visitMethod(tree, unused));
         }
 
         @Override
         public Void visitVariable(VariableTree tree, Void unused) {
-            Element el = localDepth == 0 && testSourceSet == null ? trees.getElement(getCurrentPath()) : null;
+            Element el = localDepth == 0 ? trees.getElement(getCurrentPath()) : null;
             if (el == null
                     || !(el.getKind() == ElementKind.FIELD || el.getKind() == ElementKind.ENUM_CONSTANT)
                     || !el.getEnclosingElement().equals(origin)) {
                 return super.visitVariable(tree, unused);
             }
-            declared.add(el);
+            recordDeclaration(el, getCurrentPath());
+            if (tree.getModifiers() != null) {
+                declarationAnnotations.addAll(tree.getModifiers().getAnnotations());
+            }
             return withOrigin(el, () -> super.visitVariable(tree, unused));
         }
 
         @Override
+        public Void visitAnnotation(AnnotationTree tree, Void unused) {
+            if (origin != null && declarationAnnotations.contains(tree)) {
+                Tree annType = tree.getAnnotationType();
+                TreePath annPath = new TreePath(getCurrentPath(), annType);
+                checkError(annPath);
+                Element target = trees.getElement(annPath);
+                if (target != null && !target.equals(origin) && isNodeKind(target)) {
+                    recordEdge(origin, target, EdgeKind.ANNOTATED_WITH, tree);
+                    handled.add(annType);
+                }
+            }
+            return super.visitAnnotation(tree, unused);
+        }
+
+        @Override
+        public Void visitMethodInvocation(MethodInvocationTree tree, Void unused) {
+            ExpressionTree select = tree.getMethodSelect();
+            TreePath selectPath = new TreePath(getCurrentPath(), select);
+            checkError(selectPath);
+            Element target = trees.getElement(selectPath);
+            if (origin != null && target != null && isNodeKind(target)) {
+                if (!isImplicitObjectSuperCall(tree, target)) {
+                    recordEdge(origin, target, EdgeKind.CALLS, select);
+                }
+                handled.add(select);
+            }
+            return super.visitMethodInvocation(tree, unused);
+        }
+
+        private boolean isImplicitObjectSuperCall(MethodInvocationTree tree, Element target) {
+            if (target.getKind() != ElementKind.CONSTRUCTOR) return false;
+            TypeElement owner = owner(target);
+            if (owner == null || !owner.getQualifiedName().contentEquals("java.lang.Object")) return false;
+            return trees.getSourcePositions().getEndPosition(cu, tree) < 0;
+        }
+
+        @Override
+        public Void visitNewClass(NewClassTree tree, Void unused) {
+            TreePath path = getCurrentPath();
+            checkError(path);
+            Element target = trees.getElement(path);
+            if (origin != null
+                    && target != null
+                    && !target.equals(origin)
+                    && target.getKind() == ElementKind.CONSTRUCTOR
+                    && isNodeKind(target)) {
+                recordEdge(origin, target, EdgeKind.INSTANTIATES, tree);
+            }
+            return super.visitNewClass(tree, unused);
+        }
+
+        @Override
+        public Void visitMemberReference(MemberReferenceTree tree, Void unused) {
+            TreePath path = getCurrentPath();
+            checkError(path);
+            Element target = trees.getElement(path);
+            if (origin != null && target != null && !target.equals(origin) && isNodeKind(target)) {
+                EdgeKind kind = switch (target.getKind()) {
+                    case CONSTRUCTOR -> EdgeKind.INSTANTIATES;
+                    case METHOD -> EdgeKind.CALLS;
+                    default -> EdgeKind.REFERENCES;
+                };
+                recordEdge(origin, target, kind, tree);
+            }
+            return super.visitMemberReference(tree, unused);
+        }
+
+        @Override
         public Void visitIdentifier(IdentifierTree tree, Void unused) {
-            reference(getCurrentPath());
+            if (!handled.contains(tree)) {
+                recordReferenceOrRead(getCurrentPath());
+            }
             return super.visitIdentifier(tree, unused);
         }
 
         @Override
         public Void visitMemberSelect(MemberSelectTree tree, Void unused) {
-            reference(getCurrentPath());
+            if (!handled.contains(tree) && !isArrayLength(tree)) {
+                recordReferenceOrRead(getCurrentPath());
+            }
             return super.visitMemberSelect(tree, unused);
         }
 
-        @Override
-        public Void visitMemberReference(MemberReferenceTree tree, Void unused) {
-            reference(getCurrentPath());
-            return super.visitMemberReference(tree, unused);
-        }
-
-        @Override
-        public Void visitNewClass(NewClassTree tree, Void unused) {
-            reference(getCurrentPath()); // the constructor
-            return super.visitNewClass(tree, unused);
+        private boolean isArrayLength(MemberSelectTree tree) {
+            if (!tree.getIdentifier().contentEquals("length")) return false;
+            TypeMirror exprType = trees.getTypeMirror(new TreePath(getCurrentPath(), tree.getExpression()));
+            return exprType != null && exprType.getKind() == TypeKind.ARRAY;
         }
 
         @Override
@@ -242,29 +368,51 @@ final class Analyzer implements TaskListener {
         private void write(ExpressionTree target) {
             ExpressionTree lhs = target;
             while (lhs instanceof ParenthesizedTree p) lhs = p.getExpression();
-            Element el = trees.getElement(new TreePath(getCurrentPath(), lhs));
-            if (el != null && el.getKind() == ElementKind.FIELD) {
-                if (testSourceSet == null) written.add(el);
-                if (lhs instanceof MemberSelectTree select) scan(select.getExpression(), null); // the receiver is read
-            } else {
-                scan(lhs, null);
+            TreePath lhsPath = new TreePath(getCurrentPath(), lhs);
+            checkError(lhsPath);
+            Element el = trees.getElement(lhsPath);
+            if (el != null && el.getKind() == ElementKind.FIELD && isNodeKind(el)) {
+                if (origin != null) {
+                    recordEdge(origin, el, EdgeKind.WRITES, lhs);
+                }
+                handled.add(lhs);
             }
+            scan(target, null);
         }
 
-        private void reference(TreePath path) {
-            TypeMirror type = trees.getTypeMirror(path);
-            if (type != null && type.getKind() == TypeKind.ERROR) sawErrors = true;
-            if (testSourceSet != null) {
-                Element target = trees.getElement(path);
-                if (target != null && isNodeKind(target)) {
-                    testReferences.computeIfAbsent(target, k -> new TreeSet<>()).add(testSourceSet);
-                }
-                return;
-            }
+        private void recordReferenceOrRead(TreePath path) {
+            checkError(path);
             if (origin == null) return;
             Element target = trees.getElement(path);
             if (target == null || target.equals(origin) || !isNodeKind(target)) return;
-            edges.computeIfAbsent(origin, k -> new HashSet<>()).add(target);
+            EdgeKind kind = (target.getKind() == ElementKind.FIELD || target.getKind() == ElementKind.ENUM_CONSTANT)
+                    ? EdgeKind.READS
+                    : EdgeKind.REFERENCES;
+            recordEdge(origin, target, kind, path.getLeaf());
+        }
+
+        private void checkError(TreePath path) {
+            TypeMirror type = trees.getTypeMirror(path);
+            if (type != null && type.getKind() == TypeKind.ERROR) sawErrors = true;
+        }
+
+        private void recordDeclaration(Element el, TreePath path) {
+            if (declared.containsKey(el)) return;
+            long pos = namePosition(cu, path.getLeaf(), nameOf(el));
+            int line = (int) cu.getLineMap().getLineNumber(pos);
+            int col = (int) cu.getLineMap().getColumnNumber(pos);
+            declared.put(el, new DeclInfo(sourceSet, path, file, pos, line, col));
+        }
+
+        private void recordEdge(Element from, Element to, EdgeKind kind, Tree site) {
+            long pos = sitePosition(cu, site);
+            int line = 0;
+            int col = 0;
+            if (pos >= 0) {
+                line = (int) cu.getLineMap().getLineNumber(pos);
+                col = (int) cu.getLineMap().getColumnNumber(pos);
+            }
+            rawEdges.add(new RawEdge(from, to, kind, file, line, col, sourceSet));
         }
 
         private Void withOrigin(Element el, java.util.function.Supplier<Void> body) {
@@ -280,12 +428,31 @@ final class Analyzer implements TaskListener {
 
     private static boolean isNodeKind(Element el) {
         ElementKind k = el.getKind();
-        return k.isClass()
+        if (k == ElementKind.FIELD) {
+            String name = el.getSimpleName().toString();
+            if ("this".equals(name) || "super".equals(name) || "class".equals(name)) return false;
+        }
+        boolean supported = k.isClass()
                 || k.isInterface()
                 || k == ElementKind.METHOD
                 || k == ElementKind.CONSTRUCTOR
                 || k == ElementKind.FIELD
                 || k == ElementKind.ENUM_CONSTANT;
+        if (!supported) return false;
+        if (!(el instanceof TypeElement) && owner(el) == null) return false;
+        return !isLocalOrAnonymous(el);
+    }
+
+    private static boolean isLocalOrAnonymous(Element el) {
+        Element cur = el;
+        while (cur != null) {
+            if (cur instanceof TypeElement te) {
+                NestingKind nk = te.getNestingKind();
+                if (nk == NestingKind.LOCAL || nk == NestingKind.ANONYMOUS) return true;
+            }
+            cur = cur.getEnclosingElement();
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -294,13 +461,26 @@ final class Analyzer implements TaskListener {
     private Graph buildGraph(Map<String, TreePath> nodePaths) {
         Graph.Builder builder = Graph.builder();
         Set<String> expandedAnnotations = new HashSet<>();
+        Set<String> expandedSupertypes = new HashSet<>();
 
-        for (Element el : declared) {
+        for (Map.Entry<Element, DeclInfo> entry : declared.entrySet()) {
+            Element el = entry.getKey();
+            DeclInfo info = entry.getValue();
+            String sourceSet = info.sourceSet();
             String id = qualifiedName(el);
-            TreePath path = trees.getPath(el);
-            if (path != null) nodePaths.put(id, path);
-            builder.addNode(toNode(el, id, path));
-            addAnnotationEdges(builder, id, el.getAnnotationMirrors(), expandedAnnotations);
+            if (info.path() != null) nodePaths.put(id, info.path());
+            Node node = toDeclaredNode(el, id, info);
+            builder.addNode(node);
+
+            // Ensure any synthetic/mirror annotations and meta-annotation chains are represented
+            for (AnnotationMirror am : el.getAnnotationMirrors()) {
+                Element annEl = am.getAnnotationType().asElement();
+                if (!(annEl instanceof TypeElement annTe)) continue;
+                String annId = annTe.getQualifiedName().toString();
+                ensureExternalNode(builder, annTe);
+                builder.addEdge(new Edge(id, annId, EdgeKind.ANNOTATED_WITH, null));
+                expandMetaAnnotations(builder, annTe, expandedAnnotations);
+            }
 
             if (el.getKind() == ElementKind.METHOD
                     && !el.getModifiers().contains(Modifier.STATIC)
@@ -308,44 +488,83 @@ final class Analyzer implements TaskListener {
                 TypeElement owner = owner(el);
                 if (owner != null) {
                     for (ExecutableElement overridden : overriddenMethods((ExecutableElement) el, owner)) {
-                        builder.addEdge(new Edge(id, qualifiedName(overridden), EdgeKind.OVERRIDES, null));
+                        ensureExternalNode(builder, overridden);
+                        builder.addEdge(new Edge(
+                                id,
+                                qualifiedName(overridden),
+                                EdgeKind.OVERRIDES,
+                                node.file(),
+                                node.line(),
+                                node.column(),
+                                sourceSet));
                     }
                 }
             }
         }
 
-        edges.forEach((from, targets) -> {
-            String fromId = qualifiedName(from);
-            for (Element to : targets) {
-                builder.addEdge(new Edge(fromId, qualifiedName(to), EdgeKind.REFERENCES, "main"));
+        for (RawEdge re : rawEdges) {
+            String fromId = re.from() != null ? qualifiedName(re.from()) : null;
+            String toId = qualifiedName(re.to());
+            if (re.from() != null) ensureExternalNode(builder, re.from());
+            ensureExternalNode(builder, re.to());
+            builder.addEdge(new Edge(fromId, toId, re.kind(), re.file(), re.line(), re.column(), re.sourceSet()));
+
+            if (re.kind() == EdgeKind.ANNOTATED_WITH && re.to() instanceof TypeElement annTe) {
+                expandMetaAnnotations(builder, annTe, expandedAnnotations);
+            } else if ((re.kind() == EdgeKind.EXTENDS || re.kind() == EdgeKind.IMPLEMENTS)
+                    && re.to() instanceof TypeElement superTe) {
+                expandExternalSupertypes(builder, superTe, expandedSupertypes);
             }
-        });
-        for (Element field : written) {
-            builder.addEdge(new Edge(null, qualifiedName(field), EdgeKind.WRITES, "main"));
         }
-        testReferences.forEach((target, sourceSets) -> {
-            String toId = qualifiedName(target);
-            for (String ss : sourceSets) {
-                builder.addEdge(new Edge(null, toId, EdgeKind.REFERENCES, ss));
-            }
-        });
 
         return builder.build();
     }
 
-    private Node toNode(Element el, String id, TreePath path) {
-        Path file = null;
-        long pos = 0;
-        int line = 0;
-        int column = 0;
-        if (path != null) {
-            CompilationUnitTree cu = path.getCompilationUnit();
-            file = fileOf(cu);
-            pos = namePosition(cu, path.getLeaf(), nameOf(el));
-            line = (int) cu.getLineMap().getLineNumber(pos);
-            column = (int) cu.getLineMap().getColumnNumber(pos);
-        }
+    private Node toDeclaredNode(Element el, String id, DeclInfo info) {
+        Path file = info.file();
+        boolean explicit = elements.getOrigin(el) == Elements.Origin.EXPLICIT;
+        boolean suppressed = isSuppressed(el);
+        boolean generated = isGenerated(el)
+                || (file != null && config.generatedDir != null && file.startsWith(config.generatedDir));
 
+        return createNode(
+                el,
+                id,
+                file,
+                info.position(),
+                info.line(),
+                info.column(),
+                info.sourceSet(),
+                config.module,
+                false,
+                explicit,
+                suppressed,
+                generated);
+    }
+
+    private void ensureExternalNode(Graph.Builder builder, Element el) {
+        if (declared.containsKey(el)) return;
+        String id = qualifiedName(el);
+        builder.addNode(createNode(el, id, null, 0, 0, 0, null, null, true, false, false, false));
+        TypeElement owner = owner(el);
+        if (owner != null && !declared.containsKey(owner)) {
+            ensureExternalNode(builder, owner);
+        }
+    }
+
+    private Node createNode(
+            Element el,
+            String id,
+            Path file,
+            long pos,
+            int line,
+            int column,
+            String sourceSet,
+            String module,
+            boolean external,
+            boolean explicit,
+            boolean suppressed,
+            boolean generated) {
         TypeElement owner = owner(el);
         String ownerId = owner != null ? owner.getQualifiedName().toString() : null;
         String binaryName =
@@ -379,11 +598,6 @@ final class Analyzer implements TaskListener {
                     .toList();
         }
 
-        boolean explicit = elements.getOrigin(el) == Elements.Origin.EXPLICIT;
-        boolean suppressed = isSuppressed(el);
-        boolean generated = isGenerated(el)
-                || (file != null && config.generatedDir != null && file.startsWith(config.generatedDir));
-
         return new Node(
                 id,
                 binaryName,
@@ -399,32 +613,49 @@ final class Analyzer implements TaskListener {
                 pos,
                 line,
                 column,
-                "main",
-                false,
+                sourceSet,
+                module,
+                external,
                 explicit,
                 suppressed,
                 generated);
     }
 
-    private void addAnnotationEdges(
-            Graph.Builder builder, String sourceId, List<? extends AnnotationMirror> mirrors, Set<String> expanded) {
-        for (AnnotationMirror am : mirrors) {
-            Element annEl = am.getAnnotationType().asElement();
-            if (!(annEl instanceof TypeElement te)) continue;
-            String annId = te.getQualifiedName().toString();
-            builder.addEdge(new Edge(sourceId, annId, EdgeKind.ANNOTATED_WITH, null));
-            expandMetaAnnotations(builder, te, annId, expanded);
-        }
-    }
-
-    private void expandMetaAnnotations(Graph.Builder builder, TypeElement annType, String annId, Set<String> expanded) {
+    private void expandMetaAnnotations(Graph.Builder builder, TypeElement annType, Set<String> expanded) {
+        if (declared.containsKey(annType)) return;
+        String annId = annType.getQualifiedName().toString();
         if (annId.startsWith("java.lang.annotation.") || !expanded.add(annId)) return;
         for (AnnotationMirror meta : annType.getAnnotationMirrors()) {
             Element metaEl = meta.getAnnotationType().asElement();
             if (!(metaEl instanceof TypeElement metaTe)) continue;
             String metaId = metaTe.getQualifiedName().toString();
+            ensureExternalNode(builder, metaTe);
             builder.addEdge(new Edge(annId, metaId, EdgeKind.ANNOTATED_WITH, null));
-            expandMetaAnnotations(builder, metaTe, metaId, expanded);
+            expandMetaAnnotations(builder, metaTe, expanded);
+        }
+    }
+
+    private void expandExternalSupertypes(Graph.Builder builder, TypeElement type, Set<String> expanded) {
+        if (declared.containsKey(type)) return;
+        String typeId = type.getQualifiedName().toString();
+        if ("java.lang.Object".equals(typeId) || !expanded.add(typeId)) return;
+        TypeMirror superclass = type.getSuperclass();
+        if (superclass != null && superclass.getKind() == TypeKind.DECLARED) {
+            Element supEl = types.asElement(superclass);
+            if (supEl instanceof TypeElement supTe && !supTe.getQualifiedName().contentEquals("java.lang.Object")) {
+                ensureExternalNode(builder, supTe);
+                builder.addEdge(new Edge(typeId, supTe.getQualifiedName().toString(), EdgeKind.EXTENDS, null));
+                expandExternalSupertypes(builder, supTe, expanded);
+            }
+        }
+        EdgeKind ifaceKind = type.getKind() == ElementKind.INTERFACE ? EdgeKind.EXTENDS : EdgeKind.IMPLEMENTS;
+        for (TypeMirror iface : type.getInterfaces()) {
+            Element ifaceEl = types.asElement(iface);
+            if (ifaceEl instanceof TypeElement ifaceTe) {
+                ensureExternalNode(builder, ifaceTe);
+                builder.addEdge(new Edge(typeId, ifaceTe.getQualifiedName().toString(), ifaceKind, null));
+                expandExternalSupertypes(builder, ifaceTe, expanded);
+            }
         }
     }
 
@@ -554,6 +785,37 @@ final class Analyzer implements TaskListener {
                 : el.getSimpleName().toString();
     }
 
+    private CharSequence sourceOf(CompilationUnitTree cu) {
+        return sources.computeIfAbsent(cu, unit -> {
+            try {
+                return unit.getSourceFile().getCharContent(true);
+            } catch (IOException e) {
+                return "";
+            }
+        });
+    }
+
+    /** Exact character offset of a reference or call site, pointing at the member name for {@code MemberSelectTree}. */
+    private long sitePosition(CompilationUnitTree cu, Tree site) {
+        SourcePositions positions = trees.getSourcePositions();
+        if (site instanceof MemberSelectTree ms) {
+            long exprEnd = positions.getEndPosition(cu, ms.getExpression());
+            long selectStart = positions.getStartPosition(cu, ms);
+            long searchFrom = exprEnd >= 0 ? exprEnd : selectStart;
+            if (searchFrom >= 0) {
+                CharSequence src = sourceOf(cu);
+                String name = ms.getIdentifier().toString();
+                Matcher m = Pattern.compile("\\b" + Pattern.quote(name) + "\\b").matcher(src);
+                if (searchFrom < src.length() && m.find((int) searchFrom)) {
+                    long selectEnd = positions.getEndPosition(cu, ms);
+                    if (selectEnd < 0 || m.start() < selectEnd) return m.start();
+                }
+            }
+            return selectStart;
+        }
+        return positions.getStartPosition(cu, site);
+    }
+
     /** Offset of the declaration's name, so line numbers point at it rather than at leading annotations. */
     private long namePosition(CompilationUnitTree cu, Tree leaf, String name) {
         SourcePositions positions = trees.getSourcePositions();
@@ -565,13 +827,7 @@ final class Analyzer implements TaskListener {
                         : leaf instanceof VariableTree v ? v.getModifiers() : null;
         if (modifiers != null) start = Math.max(start, positions.getEndPosition(cu, modifiers));
         if (start < 0) return 0;
-        CharSequence src = sources.computeIfAbsent(cu, unit -> {
-            try {
-                return unit.getSourceFile().getCharContent(true);
-            } catch (IOException e) {
-                return "";
-            }
-        });
+        CharSequence src = sourceOf(cu);
         Matcher m = Pattern.compile("\\b" + Pattern.quote(name) + "\\b").matcher(src);
         return start < src.length() && m.find((int) start) ? m.start() : start;
     }
