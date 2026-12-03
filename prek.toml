@@ -56,6 +56,6 @@ always_run = true
 id = "gradle-check"
 name = "Gradle fast verification (pre-push)"
 language = "system"
-entry = "./gradlew spotlessCheck :core:check :linter:check :javac-plugin:check dogfood --configuration-cache"
+entry = "./gradlew spotlessCheck :core:check :linter:check :javac-plugin:check :cli:check dogfood --configuration-cache"
 pass_filenames = false
 stages = ["pre-push"]
