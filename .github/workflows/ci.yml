@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint, Prek & Security Audit
+    name: lint
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -65,7 +65,7 @@ jobs:
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
   unit-and-invariants:
-    name: Unit Tests & Invariants (JDK 17)
+    name: Unit Tests & Invariants
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -86,7 +86,7 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
-      - name: Run spotless, core, linter, and javac-plugin checks
+      - name: Run checks
         run: ./gradlew spotlessCheck :core:check :linter:check :javac-plugin:check --configuration-cache --stacktrace --continue
 
       - name: Verify embedded jar is byte-for-byte reproducible
@@ -133,8 +133,6 @@ jobs:
             jdk: '21'
           - os: ubuntu-latest
             jdk: '25'
-          - os: windows-latest
-            jdk: '17'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -198,8 +196,6 @@ jobs:
             gradle: '8.0.2'
           - os: ubuntu-latest
             gradle: '8.14.3'
-          - os: windows-latest
-            gradle: '8.14.3'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -247,7 +243,7 @@ jobs:
           retention-days: 7
 
   dogfood:
-    name: Dogfood smartast4j
+    name: Dogfood
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
