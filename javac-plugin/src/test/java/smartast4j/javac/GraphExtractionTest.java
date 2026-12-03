@@ -366,6 +366,31 @@ class GraphExtractionTest {
         assertFalse(Files.exists(graphOut));
     }
 
+    @Test
+    void lintFalseWritesGraphWithoutEmittingFindingsOrReports(@TempDir Path dir) {
+        Path graphOut = dir.resolve("index/graph.jsonl");
+        Path reportOut = dir.resolve("index/report.txt");
+        Harness.Result result =
+                Harness.run(sources("""
+                package a;
+                public class Unused {
+                    public void dead() {}
+                }
+                """), "graphOut=" + graphOut, "report=" + reportOut, "module=:core", "lint=false");
+
+        assertTrue(result.errors().isEmpty(), () -> "Unexpected errors: " + result.errors());
+        assertTrue(result.findings().isEmpty(), () -> "Expected no lint warnings: " + result.findings());
+        assertFalse(Files.exists(reportOut));
+        assertTrue(Files.isRegularFile(graphOut));
+
+        Graph graph = JsonlCodec.read(graphOut);
+        Node dead = graph.node("a.Unused#dead()");
+        assertNotNull(dead);
+        assertEquals(":core", dead.module());
+        assertEquals("main", dead.sourceSet());
+        assertFalse(dead.external());
+    }
+
     private static Edge assertHasEdge(
             Graph graph, String from, String to, EdgeKind kind, String sourceSet, boolean expectLocation) {
         Edge match = graph.outgoing(from).stream()

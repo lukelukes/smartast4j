@@ -6,6 +6,11 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import smartast4j.core.EdgeKind;
+import smartast4j.core.Graph;
+import smartast4j.core.GraphMerger;
+import smartast4j.core.JsonlCodec;
+import smartast4j.core.Node;
 
 import java.io.File;
 import java.io.IOException;
@@ -19,6 +24,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Runs the plugin in real builds with real Spring, Lombok and Jackson on each supported Gradle version. */
@@ -108,6 +115,140 @@ class SmartAst4jFunctionalTest {
         assertTrue(
                 unknown.getOutput().contains("smartast4j.testSourceSets: no source set 'functionalTest'"),
                 unknown.getOutput());
+    }
+
+    @ParameterizedTest(name = "Gradle {0}")
+    @MethodSource("gradleVersions")
+    void indexesSemanticGraphEvenWhenFailOnFindingsIsTrueAndCachesResult(String gradleVersion) throws IOException {
+        writeFixture("""
+                tasks.withType(JavaCompile).configureEach { options.compilerArgs += ['-Werror', '-Xlint:all,-processing'] }
+                smartast4j { failOnFindings = true }
+                """);
+
+        BuildResult first = runner(gradleVersion, "smartast4jIndex", "--configuration-cache")
+                .build();
+        assertEquals(TaskOutcome.SUCCESS, first.task(":smartast4jIndex").getOutcome());
+        assertFalse(first.getOutput().contains("[smartast4j]"), first.getOutput());
+        assertFalse(Files.exists(project.resolve("build/reports/smartast4j/main.txt")));
+
+        Path graphFile = project.resolve("build/smartast4j/graph.jsonl");
+        assertTrue(Files.isRegularFile(graphFile));
+        Graph graph = JsonlCodec.read(graphFile);
+
+        Node service = graph.node("demo.GreetingService");
+        assertNotNull(service);
+        assertEquals(":", service.module());
+        assertEquals("main", service.sourceSet());
+        assertFalse(service.external());
+
+        Node testClass = graph.node("demo.GreetingServiceTest");
+        assertNotNull(testClass);
+        assertEquals(":", testClass.module());
+        assertEquals("test", testClass.sourceSet());
+
+        Node integrationTest = graph.node("demo.LegacyIT");
+        assertNotNull(integrationTest);
+        assertEquals("integrationTest", integrationTest.sourceSet());
+
+        assertTrue(graph.outgoing("demo.spi.HelloGreeter").stream()
+                .anyMatch(e -> e.kind() == EdgeKind.IMPLEMENTS && "demo.spi.Greeter".equals(e.toId())));
+        assertTrue(graph.outgoing("demo.GreetingService").stream()
+                .anyMatch(e -> e.kind() == EdgeKind.ANNOTATED_WITH
+                        && "org.springframework.stereotype.Service".equals(e.toId())));
+        assertTrue(graph.outgoing("demo.GreetingController#greet(java.lang.String)").stream()
+                .anyMatch(e -> e.kind() == EdgeKind.CALLS
+                        && "demo.GreetingService#greet(java.lang.String)".equals(e.toId())
+                        && "main".equals(e.sourceSet())));
+        assertTrue(graph.outgoing("demo.GreetingServiceTest#usesTestOnlyCode()").stream()
+                .anyMatch(e -> e.kind() == EdgeKind.CALLS
+                        && "demo.GreetingService#formatForTest(java.lang.String)".equals(e.toId())
+                        && "test".equals(e.sourceSet())));
+
+        BuildResult second = runner(gradleVersion, "smartast4jIndex", "--configuration-cache")
+                .build();
+        assertEquals(TaskOutcome.UP_TO_DATE, second.task(":smartast4jIndex").getOutcome());
+
+        // Modifying a source invalidates the index and updates graph.jsonl.
+        write("src/main/java/demo/Added.java", "package demo;\npublic class Added {}\n");
+        BuildResult third = runner(gradleVersion, "smartast4jIndex", "--configuration-cache")
+                .build();
+        assertEquals(TaskOutcome.SUCCESS, third.task(":smartast4jIndex").getOutcome());
+        assertNotNull(JsonlCodec.read(graphFile).node("demo.Added"));
+    }
+
+    @ParameterizedTest(name = "Gradle {0}")
+    @MethodSource("gradleVersions")
+    void indexesMultiModuleProjectWithModulePathsAndRunsAlongsideCheck(String gradleVersion) throws IOException {
+        write("settings.gradle", """
+                rootProject.name = 'multi'
+                include 'core', 'api'
+                """);
+        write("gradle.properties", "org.gradle.java.installations.auto-download=false\n");
+        write("build.gradle", """
+                plugins {
+                    id 'smartast4j' apply false
+                }
+                subprojects {
+                    apply plugin: 'java'
+                    apply plugin: 'smartast4j'
+                }
+                """);
+        write("core/build.gradle", "smartast4j { failOnFindings = true }\n");
+        write("api/build.gradle", """
+                dependencies {
+                    implementation project(':core')
+                }
+                """);
+        write("core/src/main/java/core/Payload.java", """
+                package core;
+                public interface Payload {
+                    String value();
+                }
+                """);
+        write("api/src/main/java/api/HttpPayload.java", """
+                package api;
+                import core.Payload;
+                public class HttpPayload implements Payload {
+                    @Override public String value() { return "ok"; }
+                    public static void main(String[] args) {
+                        System.out.println(new HttpPayload().value());
+                    }
+                }
+                """);
+
+        BuildResult first = runner(gradleVersion, "smartast4jIndex", "--configuration-cache")
+                .build();
+        assertEquals(TaskOutcome.SUCCESS, first.task(":core:smartast4jIndex").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, first.task(":api:smartast4jIndex").getOutcome());
+
+        Graph coreGraph = JsonlCodec.read(project.resolve("core/build/smartast4j/graph.jsonl"));
+        Graph apiGraph = JsonlCodec.read(project.resolve("api/build/smartast4j/graph.jsonl"));
+        assertEquals(":core", coreGraph.node("core.Payload").module());
+        assertEquals(":api", apiGraph.node("api.HttpPayload").module());
+        assertTrue(apiGraph.node("core.Payload").external());
+
+        Graph merged = GraphMerger.merge(coreGraph, apiGraph);
+        assertFalse(merged.node("core.Payload").external());
+        assertEquals(":core", merged.node("core.Payload").module());
+        assertTrue(merged.outgoing("api.HttpPayload").stream()
+                .anyMatch(e -> e.kind() == EdgeKind.IMPLEMENTS && "core.Payload".equals(e.toId())));
+
+        BuildResult second = runner(gradleVersion, "smartast4jIndex", "--configuration-cache")
+                .build();
+        assertEquals(
+                TaskOutcome.UP_TO_DATE, second.task(":core:smartast4jIndex").getOutcome());
+        assertEquals(TaskOutcome.UP_TO_DATE, second.task(":api:smartast4jIndex").getOutcome());
+
+        // Running check and smartast4jIndex together does not clash on task outputs.
+        write("core/build.gradle", "smartast4j { failOnFindings = false }\n");
+        BuildResult combined = runner(gradleVersion, "check", "smartast4jIndex", "--configuration-cache")
+                .build();
+        assertEquals(TaskOutcome.SUCCESS, combined.task(":core:smartast4j").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, combined.task(":api:smartast4j").getOutcome());
+        assertEquals(
+                TaskOutcome.UP_TO_DATE, combined.task(":core:smartast4jIndex").getOutcome());
+        assertEquals(
+                TaskOutcome.UP_TO_DATE, combined.task(":api:smartast4jIndex").getOutcome());
     }
 
     private GradleRunner runner(String gradleVersion, String... args) {
