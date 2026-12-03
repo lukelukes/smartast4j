@@ -30,40 +30,51 @@ final class Harness {
             Map.entry("org.springframework.stereotype.Component", "public @interface Component {}"),
             Map.entry("org.springframework.stereotype.Service", "@Component public @interface Service {}"),
             Map.entry("org.springframework.stereotype.Controller", "@Component public @interface Controller {}"),
-            Map.entry("org.springframework.web.bind.annotation.RestController",
+            Map.entry(
+                    "org.springframework.web.bind.annotation.RestController",
                     "@org.springframework.stereotype.Controller public @interface RestController {}"),
-            Map.entry("org.springframework.web.bind.annotation.RequestMapping",
+            Map.entry(
+                    "org.springframework.web.bind.annotation.RequestMapping",
                     "public @interface RequestMapping { String[] value() default {}; }"),
-            Map.entry("org.springframework.web.bind.annotation.GetMapping",
+            Map.entry(
+                    "org.springframework.web.bind.annotation.GetMapping",
                     "@RequestMapping public @interface GetMapping { String[] value() default {}; }"),
-            Map.entry("org.springframework.context.annotation.Configuration",
+            Map.entry(
+                    "org.springframework.context.annotation.Configuration",
                     "@org.springframework.stereotype.Component public @interface Configuration {}"),
             Map.entry("org.springframework.context.annotation.Bean", "public @interface Bean {}"),
-            Map.entry("org.springframework.scheduling.annotation.Scheduled",
+            Map.entry(
+                    "org.springframework.scheduling.annotation.Scheduled",
                     "public @interface Scheduled { String cron() default \"\"; }"),
             Map.entry("org.springframework.context.event.EventListener", "public @interface EventListener {}"),
             Map.entry("org.springframework.beans.factory.annotation.Autowired", "public @interface Autowired {}"),
             Map.entry("jakarta.persistence.Entity", "public @interface Entity {}"),
             Map.entry("com.fasterxml.jackson.annotation.JacksonAnnotation", "public @interface JacksonAnnotation {}"),
-            Map.entry("com.fasterxml.jackson.annotation.JsonCreator",
+            Map.entry(
+                    "com.fasterxml.jackson.annotation.JsonCreator",
                     "@JacksonAnnotation public @interface JsonCreator {}"));
 
     private static Path stubClasses;
 
-    private Harness() { }
+    private Harness() {}
 
     static Set<String> findings(Map<String, String> sources, String... options) {
         return run(sources, options).findings;
     }
 
-    record Result(Set<String> findings, List<String> errors) { }
+    record Result(Set<String> findings, List<String> errors) {}
 
     static Result run(Map<String, String> sources, String... options) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         try (StandardJavaFileManager fm = compiler.getStandardFileManager(diagnostics, Locale.ROOT, null)) {
             Path out = Files.createTempDirectory("smartast4j-out");
-            List<String> args = List.of("-d", out.toString(), "-classpath", stubs().toString(), "-proc:none",
+            List<String> args = List.of(
+                    "-d",
+                    out.toString(),
+                    "-classpath",
+                    stubs().toString(),
+                    "-proc:none",
                     "-XDshould-stop.ifNoError=FLOW");
             JavacTask task = (JavacTask) compiler.getTask(null, fm, diagnostics, args, null, toFiles(sources));
             new SmartAst4jJavacPlugin().init(task, options);
@@ -93,7 +104,8 @@ final class Harness {
         });
         Path out = Files.createTempDirectory("smartast4j-stubs");
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        boolean ok = compiler.getTask(null, null, null, List.of("-d", out.toString()), null, toFiles(sources)).call();
+        boolean ok = compiler.getTask(null, null, null, List.of("-d", out.toString()), null, toFiles(sources))
+                .call();
         if (!ok) throw new IllegalStateException("stubs failed to compile");
         stubClasses = out;
         return out;
@@ -108,7 +120,8 @@ final class Harness {
         sources.forEach((name, code) -> {
             // "root/pkg.Name" puts the file under /src/root/, e.g. a test source set root.
             int slash = name.lastIndexOf('/');
-            String path = name.substring(0, slash + 1) + name.substring(slash + 1).replace('.', '/') + ".java";
+            String path =
+                    name.substring(0, slash + 1) + name.substring(slash + 1).replace('.', '/') + ".java";
             files.add(new SimpleJavaFileObject(URI.create("mem:///src/" + path), JavaFileObject.Kind.SOURCE) {
                 @Override
                 public CharSequence getCharContent(boolean ignoreEncodingErrors) {

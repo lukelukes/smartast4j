@@ -54,7 +54,12 @@ val verifyEmbeddedJar by tasks.registering {
     doLast {
         val file = jarFile.get().asFile
         ZipFile(file).use { zip ->
-            val entries = zip.entries().asSequence().map { it.name }.toList()
+            val entries =
+                zip
+                    .entries()
+                    .asSequence()
+                    .map { it.name }
+                    .toList()
             val serviceEntry = "META-INF/services/com.sun.source.util.Plugin"
             if (serviceEntry !in entries) {
                 throw GradleException("$file is missing $serviceEntry")
@@ -62,7 +67,7 @@ val verifyEmbeddedJar by tasks.registering {
             val unexpected = entries.filterNot { it.startsWith("smartast4j/") || it.startsWith("META-INF/") }
             if (unexpected.isNotEmpty()) {
                 throw GradleException(
-                    "$file contains unexpected third-party entries: ${unexpected.take(10).joinToString(", ")}"
+                    "$file contains unexpected third-party entries: ${unexpected.take(10).joinToString(", ")}",
                 )
             }
         }

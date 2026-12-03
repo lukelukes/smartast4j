@@ -30,7 +30,7 @@ import java.util.stream.Stream;
  * unreachable production declarations.
  */
 public final class DeadCodeAnalyzer {
-    private DeadCodeAnalyzer() { }
+    private DeadCodeAnalyzer() {}
 
     public static List<Reports.Finding> analyze(Graph graph, LintConfig config) {
         Set<String> declaredMain = new LinkedHashSet<>();
@@ -51,7 +51,9 @@ public final class DeadCodeAnalyzer {
                         referencedInMain.add(e.toId());
                     }
                 } else if (e.sourceSet() != null && e.toId() != null) {
-                    testReferences.computeIfAbsent(e.toId(), k -> new TreeSet<>()).add(e.sourceSet());
+                    testReferences
+                            .computeIfAbsent(e.toId(), k -> new TreeSet<>())
+                            .add(e.sourceSet());
                 }
             } else if (e.kind() == EdgeKind.WRITES && "main".equals(e.sourceSet()) && e.toId() != null) {
                 written.add(e.toId());
@@ -71,7 +73,8 @@ public final class DeadCodeAnalyzer {
 
             if (node.kind().isType()) {
                 boolean listed = isResourceListed(node, resourceClasses);
-                if (listed || annotated(graph, id, config.entryPointAnnotations(), annotationMatchCache)
+                if (listed
+                        || annotated(graph, id, config.entryPointAnnotations(), annotationMatchCache)
                         || annotated(graph, id, config.keepAllMembersAnnotations(), annotationMatchCache)
                         || annotated(graph, id, config.instantiatedAnnotations(), annotationMatchCache)) {
                     roots.add(id);
@@ -83,7 +86,7 @@ public final class DeadCodeAnalyzer {
             boolean keep = false;
             if (annotated(graph, id, config.entryPointAnnotations(), annotationMatchCache)
                     || (node.kind() != NodeKind.FIELD
-                        && annotated(graph, id, config.injectionAnnotations(), annotationMatchCache))
+                            && annotated(graph, id, config.injectionAnnotations(), annotationMatchCache))
                     || isMainMethod(node)) {
                 roots.add(id);
             }
@@ -91,22 +94,26 @@ public final class DeadCodeAnalyzer {
                     && annotated(graph, id, config.injectionAnnotations(), annotationMatchCache)) {
                 written.add(id);
             }
-            if (owner != null && (annotated(graph, ownerId, config.keepAllMembersAnnotations(), annotationMatchCache)
-                    || owner.kind() == NodeKind.ANNOTATION
-                    || isSerializationMember(node) || isRecordPlumbing(node, owner)
-                    || (node.kind() == NodeKind.ENUM_CONSTANT && !config.reportEnumConstants())
-                    || (config.beanConventions() && isBeanMember(node)))) {
+            if (owner != null
+                    && (annotated(graph, ownerId, config.keepAllMembersAnnotations(), annotationMatchCache)
+                            || owner.kind() == NodeKind.ANNOTATION
+                            || isSerializationMember(node)
+                            || isRecordPlumbing(node, owner)
+                            || (node.kind() == NodeKind.ENUM_CONSTANT && !config.reportEnumConstants())
+                            || (config.beanConventions() && isBeanMember(node)))) {
                 keep = true;
             }
-            if (node.kind() == NodeKind.CONSTRUCTOR && owner != null
+            if (node.kind() == NodeKind.CONSTRUCTOR
+                    && owner != null
                     && (annotated(graph, ownerId, config.instantiatedAnnotations(), annotationMatchCache)
-                        || isResourceListed(owner, resourceClasses))) {
+                            || isResourceListed(owner, resourceClasses))) {
                 keep = true;
             }
             if (node.modifiers().contains("static") && ownerId != null) {
                 addEdge(refGraph, id, ownerId); // static access through a static import never names the owner
             }
-            if (node.kind() == NodeKind.METHOD && !node.modifiers().contains("static")
+            if (node.kind() == NodeKind.METHOD
+                    && !node.modifiers().contains("static")
                     && !node.modifiers().contains("private")) {
                 for (Edge e : graph.outgoing(id)) {
                     if (e.kind() != EdgeKind.OVERRIDES) continue;
@@ -118,7 +125,8 @@ public final class DeadCodeAnalyzer {
                     }
                 }
             }
-            if (keep && ownerId != null) keptWithOwner.computeIfAbsent(ownerId, k -> new ArrayList<>()).add(id);
+            if (keep && ownerId != null)
+                keptWithOwner.computeIfAbsent(ownerId, k -> new ArrayList<>()).add(id);
         }
 
         Set<String> reachable = new HashSet<>();
@@ -129,7 +137,8 @@ public final class DeadCodeAnalyzer {
             Node node = graph.node(id);
             String ownerId = node.ownerId();
             if (needsOwner.contains(id) && (ownerId == null || !reachable.contains(ownerId))) {
-                if (ownerId != null) pending.computeIfAbsent(ownerId, k -> new ArrayList<>()).add(id);
+                if (ownerId != null)
+                    pending.computeIfAbsent(ownerId, k -> new ArrayList<>()).add(id);
                 return;
             }
             reachable.add(id);
@@ -177,8 +186,16 @@ public final class DeadCodeAnalyzer {
             String kind = node.kind().label();
             String name = node.name();
             findings.add(new Reports.Finding(
-                    node.file(), node.position(), node.line(), node.column(),
-                    kind, name, node.id(), reason, fromTests, byUnusedCode,
+                    node.file(),
+                    node.position(),
+                    node.line(),
+                    node.column(),
+                    kind,
+                    name,
+                    node.id(),
+                    reason,
+                    fromTests,
+                    byUnusedCode,
                     kind + " " + name + " " + text));
         }
         findings.sort(Comparator.comparing((Reports.Finding f) -> f.file().toString())
@@ -193,7 +210,8 @@ public final class DeadCodeAnalyzer {
 
     private static boolean isReportable(Graph graph, Node node, Set<String> unused, LintConfig config) {
         if (!node.explicit() || node.file() == null) return false;
-        if (node.kind() == NodeKind.CONSTRUCTOR && node.modifiers().contains("private")
+        if (node.kind() == NodeKind.CONSTRUCTOR
+                && node.modifiers().contains("private")
                 && node.paramTypes().isEmpty()) {
             return false; // the non-instantiable utility class idiom
         }
@@ -222,8 +240,9 @@ public final class DeadCodeAnalyzer {
         String name = node.simpleName();
         return switch (node.kind()) {
             case FIELD -> "serialVersionUID".equals(name) || "serialPersistentFields".equals(name);
-            case METHOD -> Set.of("writeObject", "readObject", "readObjectNoData", "writeReplace", "readResolve")
-                    .contains(name);
+            case METHOD ->
+                Set.of("writeObject", "readObject", "readObjectNoData", "writeReplace", "readResolve")
+                        .contains(name);
             default -> false;
         };
     }
@@ -248,7 +267,8 @@ public final class DeadCodeAnalyzer {
         int params = node.paramTypes().size();
         String ret = node.returnType();
         if (params == 0 && !"void".equals(ret) && hasPropertySuffix(name, "get")) return true;
-        if (params == 0 && hasPropertySuffix(name, "is")
+        if (params == 0
+                && hasPropertySuffix(name, "is")
                 && ("boolean".equals(ret) || "java.lang.Boolean".equals(ret))) {
             return true;
         }
@@ -256,25 +276,29 @@ public final class DeadCodeAnalyzer {
     }
 
     private static boolean hasPropertySuffix(String name, String prefix) {
-        return name.length() > prefix.length() && name.startsWith(prefix)
+        return name.length() > prefix.length()
+                && name.startsWith(prefix)
                 && Character.isUpperCase(name.charAt(prefix.length()));
     }
 
     /** True if {@code nodeId} carries an annotation in {@code names}, directly or via meta-annotations. */
-    private static boolean annotated(Graph graph, String nodeId, Set<String> names,
-                                     Map<String, Map<Set<String>, Boolean>> cache) {
+    private static boolean annotated(
+            Graph graph, String nodeId, Set<String> names, Map<String, Map<Set<String>, Boolean>> cache) {
         if (nodeId == null) return false;
         for (Edge e : graph.outgoing(nodeId)) {
-            if (e.kind() == EdgeKind.ANNOTATED_WITH
-                    && matches(graph, e.toId(), names, new HashSet<>(), cache)) {
+            if (e.kind() == EdgeKind.ANNOTATED_WITH && matches(graph, e.toId(), names, new HashSet<>(), cache)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean matches(Graph graph, String annotationId, Set<String> names, Set<String> seen,
-                                   Map<String, Map<Set<String>, Boolean>> cache) {
+    private static boolean matches(
+            Graph graph,
+            String annotationId,
+            Set<String> names,
+            Set<String> seen,
+            Map<String, Map<Set<String>, Boolean>> cache) {
         Boolean cached = cache.getOrDefault(annotationId, Map.of()).get(names);
         if (cached != null) return cached;
         boolean result;
@@ -285,8 +309,7 @@ public final class DeadCodeAnalyzer {
         } else {
             result = false;
             for (Edge meta : graph.outgoing(annotationId)) {
-                if (meta.kind() == EdgeKind.ANNOTATED_WITH
-                        && matches(graph, meta.toId(), names, seen, cache)) {
+                if (meta.kind() == EdgeKind.ANNOTATED_WITH && matches(graph, meta.toId(), names, seen, cache)) {
                     result = true;
                     break;
                 }
@@ -312,12 +335,14 @@ public final class DeadCodeAnalyzer {
                     try (var reader = Files.newBufferedReader(factories)) {
                         props.load(reader);
                     }
-                    for (String key : props.stringPropertyNames()) classes.addAll(LintConfig.list(props.getProperty(key)));
+                    for (String key : props.stringPropertyNames())
+                        classes.addAll(LintConfig.list(props.getProperty(key)));
                 }
                 Path imports = dir.resolve("META-INF/spring");
                 if (Files.isDirectory(imports)) {
                     try (Stream<Path> files = Files.list(imports)) {
-                        for (Path f : files.filter(p -> p.toString().endsWith(".imports")).toList()) {
+                        for (Path f : files.filter(p -> p.toString().endsWith(".imports"))
+                                .toList()) {
                             readClassList(f, classes);
                         }
                     }

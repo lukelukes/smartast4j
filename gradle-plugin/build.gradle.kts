@@ -48,7 +48,13 @@ tasks.test {
     systemProperty("testGradleVersions", providers.gradleProperty("testGradleVersions").getOrElse("8.0.2,8.14.3"))
     systemProperty(
         "testKitDir",
-        providers.gradleProperty("testKitDir")
-            .getOrElse(layout.buildDirectory.dir("testkit").get().asFile.absolutePath)
+        providers
+            .gradleProperty("testKitDir")
+            .getOrElse(
+                layout.buildDirectory
+                    .dir("testkit")
+                    .get()
+                    .asFile.absolutePath,
+            ),
     )
 }

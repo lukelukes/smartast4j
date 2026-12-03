@@ -14,14 +14,7 @@ import java.nio.file.Path;
  * @param sourceSet source set containing the edge (e.g. {@code "main"}, {@code "test"}), or {@code null} for
  *                  structural edges
  */
-public record Edge(
-        String fromId,
-        String toId,
-        EdgeKind kind,
-        Path file,
-        int line,
-        int column,
-        String sourceSet) {
+public record Edge(String fromId, String toId, EdgeKind kind, Path file, int line, int column, String sourceSet) {
 
     public Edge(String fromId, String toId, EdgeKind kind, String sourceSet) {
         this(fromId, toId, kind, null, 0, 0, sourceSet);

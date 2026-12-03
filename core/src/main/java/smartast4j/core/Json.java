@@ -5,7 +5,7 @@ import java.util.Map;
 
 /** Minimal zero-dependency JSON writer for maps, lists, strings, numbers and booleans; pretty-printed with 2-space indent. */
 public final class Json {
-    private Json() { }
+    private Json() {}
 
     public static String write(Object value) {
         StringBuilder sb = new StringBuilder();
