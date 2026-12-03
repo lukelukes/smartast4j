@@ -1,0 +1,136 @@
+name: Nightly Canaries
+
+on:
+  schedule:
+    # Daily at 04:17 UTC (off-minute to avoid top-of-hour runner queues).
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  zizmor-online:
+    name: zizmor Online Security Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up zizmor via mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: zizmor
+
+      - name: Run zizmor with online audits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --persona pedantic --strict-collection .
+
+  jdk-canary:
+    name: javac Canary (JDK ${{ matrix.jdk }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ['27', '28-ea']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up canary JDK ${{ matrix.jdk }}
+        id: canary-jdk
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.jdk }}
+
+      - name: Set up JDK 17 (build toolchain)
+        id: jdk17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Test javac plugin on JDK ${{ matrix.jdk }}
+        env:
+          TEST_JDK: ${{ matrix.jdk == '28-ea' && '28' || matrix.jdk }}
+          JDK17_HOME: ${{ steps.jdk17.outputs.path }}
+          CANARY_JDK_HOME: ${{ steps.canary-jdk.outputs.path }}
+        run: |
+          ./gradlew :javac-plugin:check \
+            "-PtestJdk=${TEST_JDK}" \
+            "-Porg.gradle.java.installations.fromEnv=JDK17_HOME,CANARY_JDK_HOME" \
+            --refresh-dependencies \
+            --stacktrace
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-reports-jdk${{ matrix.jdk }}
+          path: javac-plugin/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7
+
+  gradle-canary:
+    name: Gradle Canary (Gradle ${{ matrix.gradle }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        gradle: ['9.9.3']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Run Gradle functional tests against Gradle ${{ matrix.gradle }}
+        env:
+          MATRIX_GRADLE: ${{ matrix.gradle }}
+          TESTKIT_DIR: ${{ runner.temp }}/smartast4j-testkit
+        run: |
+          ./gradlew :gradle-plugin:check \
+            "-PtestGradleVersions=${MATRIX_GRADLE}" \
+            "-PtestKitDir=${TESTKIT_DIR}" \
+            --refresh-dependencies \
+            --stacktrace
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-reports-gradle-${{ matrix.gradle }}
+          path: gradle-plugin/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7

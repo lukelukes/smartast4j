@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 plugins {
     `java-library`
 }
@@ -41,6 +43,34 @@ val embedded by configurations.creating {
 
 artifacts {
     add(embedded.name, embeddedJar)
+}
+
+/** Guards the zero-third-party-dependencies invariant of the embedded javac plugin jar. */
+val verifyEmbeddedJar by tasks.registering {
+    group = "verification"
+    description = "Verifies that the embedded javac plugin jar has the service file and no third-party classes."
+    val jarFile = embeddedJar.flatMap { it.archiveFile }
+    inputs.file(jarFile)
+    doLast {
+        val file = jarFile.get().asFile
+        ZipFile(file).use { zip ->
+            val entries = zip.entries().asSequence().map { it.name }.toList()
+            val serviceEntry = "META-INF/services/com.sun.source.util.Plugin"
+            if (serviceEntry !in entries) {
+                throw GradleException("$file is missing $serviceEntry")
+            }
+            val unexpected = entries.filterNot { it.startsWith("smartast4j/") || it.startsWith("META-INF/") }
+            if (unexpected.isNotEmpty()) {
+                throw GradleException(
+                    "$file contains unexpected third-party entries: ${unexpected.take(10).joinToString(", ")}"
+                )
+            }
+        }
+    }
+}
+
+tasks.check {
+    dependsOn(verifyEmbeddedJar)
 }
 
 tasks.test {

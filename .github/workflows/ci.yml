@@ -1,0 +1,328 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  lint:
+    name: Lint, Prek & Security Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up lint tools via mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: actionlint zizmor shellcheck prek
+
+      - name: Run prek hooks (builtins, shellcheck, actionlint, zizmor)
+        run: prek run --all-files --show-diff-on-failure
+
+      - name: Check conventional commit messages on PR
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          TMPMSG=$(mktemp)
+          trap 'rm -f "$TMPMSG"' EXIT
+          FAILED=0
+          while IFS= read -r sha; do
+            git log -1 --format=%B "$sha" > "$TMPMSG"
+            if ! scripts/check-commit-msg.sh "$TMPMSG"; then
+              echo "::error::Commit ${sha} does not follow Conventional Commits"
+              FAILED=1
+            fi
+          done < <(git rev-list "${BASE_SHA}..${HEAD_SHA}")
+          exit "$FAILED"
+
+  wrapper-validation:
+    name: Validate Gradle Wrapper
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+  unit-and-invariants:
+    name: Unit Tests & Invariants (JDK 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
+
+      - name: Run core, linter, and javac-plugin checks
+        run: ./gradlew :core:check :linter:check :javac-plugin:check --configuration-cache --stacktrace --continue
+
+      - name: Verify embedded jar is byte-for-byte reproducible
+        run: |
+          shopt -s nullglob
+          JARS=(javac-plugin/build/libs/javac-plugin-*-embedded.jar)
+          if [ "${#JARS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 embedded jar, found ${#JARS[@]}"
+            exit 1
+          fi
+          JAR="${JARS[0]}"
+          SHA1=$(sha256sum "$JAR" | awk '{print $1}')
+          ./gradlew :javac-plugin:embeddedJar --rerun-tasks --stacktrace
+          SHA2=$(sha256sum "$JAR" | awk '{print $1}')
+          echo "Embedded jar SHA-256: $SHA1"
+          if [ "$SHA1" != "$SHA2" ]; then
+            echo "::error::embeddedJar is not reproducible ($SHA1 != $SHA2)"
+            exit 1
+          fi
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-unit-jdk17
+          path: |
+            core/build/reports/tests
+            linter/build/reports/tests
+            javac-plugin/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7
+
+  javac-matrix:
+    name: javac (${{ matrix.os }}, JDK ${{ matrix.jdk }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            jdk: '21'
+          - os: ubuntu-latest
+            jdk: '25'
+          - os: windows-latest
+            jdk: '17'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Install the test JDK first so JDK 17 remains JAVA_HOME for the Gradle 8 daemon,
+      # while Gradle's toolchain resolver still discovers the test JDK (auto-download=false).
+      - name: Set up test JDK ${{ matrix.jdk }}
+        if: matrix.jdk != '17'
+        id: test-jdk
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.jdk }}
+
+      - name: Set up JDK 17 (build toolchain)
+        id: jdk17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
+
+      - name: Test javac plugin on JDK ${{ matrix.jdk }}
+        shell: bash
+        env:
+          MATRIX_JDK: ${{ matrix.jdk }}
+          JDK17_HOME: ${{ steps.jdk17.outputs.path }}
+          TEST_JDK_HOME: ${{ steps.test-jdk.outputs.path }}
+        run: |
+          ARGS=(:javac-plugin:check --configuration-cache --stacktrace)
+          if [ "$MATRIX_JDK" != "17" ]; then
+            ARGS+=("-PtestJdk=${MATRIX_JDK}" "-Porg.gradle.java.installations.fromEnv=JDK17_HOME,TEST_JDK_HOME")
+          fi
+          ./gradlew "${ARGS[@]}"
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-javac-${{ matrix.os }}-jdk${{ matrix.jdk }}
+          path: javac-plugin/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7
+
+  gradle-matrix:
+    name: Gradle Plugin (${{ matrix.os }}, Gradle ${{ matrix.gradle }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            gradle: '8.0.2'
+          - os: ubuntu-latest
+            gradle: '8.14.3'
+          - os: windows-latest
+            gradle: '8.14.3'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
+
+      # Cache only TestKit's immutable Maven artifact store to avoid daemon lock-file conflicts.
+      - name: Cache TestKit dependency artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/smartast4j-testkit/caches/modules-2/files-2.1
+          key: ${{ runner.os }}-testkit-deps-${{ matrix.gradle }}-${{ hashFiles('gradle-plugin/src/test/**') }}
+          restore-keys: |
+            ${{ runner.os }}-testkit-deps-${{ matrix.gradle }}-
+            ${{ runner.os }}-testkit-deps-
+
+      - name: Run Gradle functional tests against Gradle ${{ matrix.gradle }}
+        shell: bash
+        env:
+          MATRIX_GRADLE: ${{ matrix.gradle }}
+          TESTKIT_DIR: ${{ runner.temp }}/smartast4j-testkit
+        run: |
+          ./gradlew :gradle-plugin:check \
+            "-PtestGradleVersions=${MATRIX_GRADLE}" \
+            "-PtestKitDir=${TESTKIT_DIR}" \
+            --stacktrace
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-gradle-${{ matrix.os }}-${{ matrix.gradle }}
+          path: gradle-plugin/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7
+
+  dogfood:
+    name: Dogfood smartast4j
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # Upload dogfood SARIF report to GitHub Code Scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
+
+      - name: Analyze smartast4j with itself
+        run: ./gradlew dogfood --configuration-cache --stacktrace
+
+      - name: Upload dogfood reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smartast4j-dogfood-reports
+          path: build/reports/smartast4j/
+          retention-days: 7
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: github.event.repository.private == false
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: build/reports/smartast4j/dogfood.sarif
+          category: smartast4j-dogfood
+
+  # Single required status check for GitHub branch protection rules.
+  ci-gate:
+    name: CI Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    if: always()
+    needs:
+      - lint
+      - wrapper-validation
+      - unit-and-invariants
+      - javac-matrix
+      - gradle-matrix
+      - dogfood
+    steps:
+      - name: Check all required jobs succeeded
+        env:
+          RES_LINT: ${{ needs.lint.result }}
+          RES_WRAPPER_VALIDATION: ${{ needs.wrapper-validation.result }}
+          RES_UNIT_AND_INVARIANTS: ${{ needs.unit-and-invariants.result }}
+          RES_JAVAC_MATRIX: ${{ needs.javac-matrix.result }}
+          RES_GRADLE_MATRIX: ${{ needs.gradle-matrix.result }}
+          RES_DOGFOOD: ${{ needs.dogfood.result }}
+        run: |
+          RESULTS=(
+            "lint=${RES_LINT}"
+            "wrapper-validation=${RES_WRAPPER_VALIDATION}"
+            "unit-and-invariants=${RES_UNIT_AND_INVARIANTS}"
+            "javac-matrix=${RES_JAVAC_MATRIX}"
+            "gradle-matrix=${RES_GRADLE_MATRIX}"
+            "dogfood=${RES_DOGFOOD}"
+          )
+          FAILED=0
+          for entry in "${RESULTS[@]}"; do
+            echo "$entry"
+            if [[ "$entry" != *=success ]]; then
+              FAILED=1
+            fi
+          done
+          exit "$FAILED"

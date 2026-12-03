@@ -1,0 +1,25 @@
+[settings]
+lockfile = true
+
+[tools]
+java = "temurin-17"
+actionlint = "1.7.12"
+zizmor = "1.33.1"
+shellcheck = "0.12.0"
+prek = "0.6.0"
+
+[tasks.hooks]
+description = "Install prek git hooks (pre-commit, commit-msg, pre-push)"
+run = "prek install"
+
+[tasks.lint]
+description = "Run all prek hooks across the repository"
+run = "prek run --all-files"
+
+[tasks.check]
+description = "Run fast Gradle verification (core, linter, javac-plugin, dogfood)"
+run = "./gradlew :core:check :linter:check :javac-plugin:check dogfood --configuration-cache"
+
+[tasks.check-all]
+description = "Run full Gradle verification including TestKit functional tests"
+run = "./gradlew check dogfood"

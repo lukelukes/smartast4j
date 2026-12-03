@@ -46,5 +46,9 @@ tasks.test {
     maxParallelForks = 1
     // Comma-separated Gradle versions to run functional tests against, e.g. -PtestGradleVersions=8.0.2,8.14.3
     systemProperty("testGradleVersions", providers.gradleProperty("testGradleVersions").getOrElse("8.0.2,8.14.3"))
-    systemProperty("testKitDir", layout.buildDirectory.dir("testkit").get().asFile.absolutePath)
+    systemProperty(
+        "testKitDir",
+        providers.gradleProperty("testKitDir")
+            .getOrElse(layout.buildDirectory.dir("testkit").get().asFile.absolutePath)
+    )
 }
