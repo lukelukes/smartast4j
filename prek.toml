@@ -1,0 +1,61 @@
+# Managed by prek (https://prek.j178.dev/). Install hooks with: mise run hooks
+default_install_hook_types = ["pre-commit", "commit-msg", "pre-push"]
+default_stages = ["pre-commit"]
+
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "trailing-whitespace", exclude = '^gradlew\.bat$' },
+  { id = "end-of-file-fixer", exclude = '^gradlew\.bat$' },
+  { id = "mixed-line-ending", args = ["--fix=lf"], exclude = '^gradlew\.bat$' },
+  { id = "check-yaml" },
+  { id = "check-json" },
+  { id = "check-toml" },
+  { id = "check-merge-conflict" },
+  { id = "check-case-conflict" },
+  { id = "check-added-large-files" },
+  { id = "detect-private-key" },
+]
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "actionlint"
+name = "actionlint (GitHub Actions lint + shellcheck)"
+language = "system"
+entry = "actionlint -color"
+files = '^\.github/workflows/.*\.ya?ml$'
+pass_filenames = true
+
+[[repos.hooks]]
+id = "zizmor"
+name = "zizmor (GitHub Actions security audit)"
+language = "system"
+entry = "zizmor --persona pedantic --offline --strict-collection ."
+files = '^\.github/(workflows/.*\.ya?ml|dependabot\.ya?ml)$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "shellcheck"
+name = "shellcheck (shell scripts)"
+language = "system"
+entry = "shellcheck"
+types = ["shell"]
+exclude = '^gradlew$'
+
+[[repos.hooks]]
+id = "check-commit-msg"
+name = "Check conventional commit message"
+language = "script"
+entry = "scripts/check-commit-msg.sh"
+stages = ["commit-msg"]
+always_run = true
+
+[[repos.hooks]]
+id = "gradle-check"
+name = "Gradle fast verification (pre-push)"
+language = "system"
+entry = "./gradlew spotlessCheck :core:check :linter:check :javac-plugin:check dogfood --configuration-cache"
+pass_filenames = false
+stages = ["pre-push"]

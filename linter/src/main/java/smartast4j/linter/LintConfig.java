@@ -52,13 +52,19 @@ public final class LintConfig {
             "javax.validation.constraints.AssertTrue",
             "javax.validation.constraints.AssertFalse",
             // JPA lifecycle callbacks (entity listeners live outside @Entity classes)
-            "jakarta.persistence.PrePersist", "jakarta.persistence.PostPersist",
-            "jakarta.persistence.PreUpdate", "jakarta.persistence.PostUpdate",
-            "jakarta.persistence.PreRemove", "jakarta.persistence.PostRemove",
+            "jakarta.persistence.PrePersist",
+            "jakarta.persistence.PostPersist",
+            "jakarta.persistence.PreUpdate",
+            "jakarta.persistence.PostUpdate",
+            "jakarta.persistence.PreRemove",
+            "jakarta.persistence.PostRemove",
             "jakarta.persistence.PostLoad",
-            "javax.persistence.PrePersist", "javax.persistence.PostPersist",
-            "javax.persistence.PreUpdate", "javax.persistence.PostUpdate",
-            "javax.persistence.PreRemove", "javax.persistence.PostRemove",
+            "javax.persistence.PrePersist",
+            "javax.persistence.PostPersist",
+            "javax.persistence.PreUpdate",
+            "javax.persistence.PostUpdate",
+            "javax.persistence.PreRemove",
+            "javax.persistence.PostRemove",
             "javax.persistence.PostLoad");
 
     /** Keep annotated methods and constructors, but not fields: an injected field nobody reads is still unused. */
@@ -145,7 +151,10 @@ public final class LintConfig {
     }
 
     public static List<String> list(String value) {
-        return Arrays.stream(value.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        return Arrays.stream(value.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
     }
 
     public static Pattern glob(String glob) {

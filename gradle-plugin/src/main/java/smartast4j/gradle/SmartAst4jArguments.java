@@ -72,14 +72,23 @@ public abstract class SmartAst4jArguments implements CommandLineArgumentProvider
     @Override
     public Iterable<String> asArguments() {
         Properties props = new Properties();
-        props.setProperty("entryPointAnnotations", String.join(",", getEntryPointAnnotations().get()));
-        props.setProperty("keepAllMembersAnnotations", String.join(",", getKeepAllMembersAnnotations().get()));
-        props.setProperty("instantiatedAnnotations", String.join(",", getInstantiatedAnnotations().get()));
+        props.setProperty(
+                "entryPointAnnotations",
+                String.join(",", getEntryPointAnnotations().get()));
+        props.setProperty(
+                "keepAllMembersAnnotations",
+                String.join(",", getKeepAllMembersAnnotations().get()));
+        props.setProperty(
+                "instantiatedAnnotations",
+                String.join(",", getInstantiatedAnnotations().get()));
         props.setProperty("excludeClasses", String.join(",", getExcludeClasses().get()));
         props.setProperty("beanConventions", getBeanConventions().get().toString());
         props.setProperty("reportEnumConstants", getReportEnumConstants().get().toString());
-        props.setProperty("resourceDirs", getResourceDirs().getFiles().stream()
-                .map(File::getAbsolutePath).collect(Collectors.joining(File.pathSeparator)));
+        props.setProperty(
+                "resourceDirs",
+                getResourceDirs().getFiles().stream()
+                        .map(File::getAbsolutePath)
+                        .collect(Collectors.joining(File.pathSeparator)));
         props.setProperty("generatedDir", getGeneratedDir().get().getAsFile().getAbsolutePath());
         props.setProperty("report", getReport().get().getAsFile().getAbsolutePath());
         props.setProperty("jsonReport", getJsonReport().get().getAsFile().getAbsolutePath());

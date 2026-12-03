@@ -39,17 +39,21 @@ public class SmartAst4jGradlePlugin implements Plugin<Project> {
         ext.getReportEnumConstants().convention(false);
         ext.getFailOnFindings().convention(false);
         project.getPluginManager().withPlugin("java", plugin -> {
-            SourceSetContainer sourceSets = project.getExtensions().getByType(JavaPluginExtension.class)
-                    .getSourceSets();
-            ext.getTestSourceSets().convention(project.provider(() -> sourceSets.getNames().stream()
-                    .filter(n -> !n.equals(SourceSet.MAIN_SOURCE_SET_NAME)).sorted().toList()));
+            SourceSetContainer sourceSets =
+                    project.getExtensions().getByType(JavaPluginExtension.class).getSourceSets();
+            ext.getTestSourceSets()
+                    .convention(project.provider(() -> sourceSets.getNames().stream()
+                            .filter(n -> !n.equals(SourceSet.MAIN_SOURCE_SET_NAME))
+                            .sorted()
+                            .toList()));
             configure(project, ext);
         });
     }
 
     private static void configure(Project project, SmartAst4jExtension ext) {
         ProjectLayout layout = project.getLayout();
-        SourceSetContainer sourceSets = project.getExtensions().getByType(JavaPluginExtension.class).getSourceSets();
+        SourceSetContainer sourceSets =
+                project.getExtensions().getByType(JavaPluginExtension.class).getSourceSets();
         SourceSet main = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME);
         TaskProvider<JavaCompile> compileJava =
                 project.getTasks().named(main.getCompileJavaTaskName(), JavaCompile.class);
@@ -57,8 +61,8 @@ public class SmartAst4jGradlePlugin implements Plugin<Project> {
         Provider<RegularFile> jsonReport = layout.getBuildDirectory().file("reports/smartast4j/main.json");
         Provider<RegularFile> sarifReport = layout.getBuildDirectory().file("reports/smartast4j/main.sarif");
 
-        TaskProvider<ExtractJavacPlugin> extract = project.getTasks().register(
-                "smartast4jExtractJavacPlugin", ExtractJavacPlugin.class, t -> {
+        TaskProvider<ExtractJavacPlugin> extract = project.getTasks()
+                .register("smartast4jExtractJavacPlugin", ExtractJavacPlugin.class, t -> {
                     t.setDescription("Extracts the smartast4j javac plugin.");
                     t.getChecksum().set(project.getProviders().provider(ExtractJavacPlugin::embeddedChecksum));
                     t.getJar().set(layout.getBuildDirectory().file("smartast4j/smartast4j-javac.jar"));
@@ -99,13 +103,15 @@ public class SmartAst4jGradlePlugin implements Plugin<Project> {
             options.getRelease().set(source.getRelease());
             options.setEncoding(source.getEncoding());
             options.setFork(source.isFork());
-            options.getForkOptions().setMemoryMaximumSize(source.getForkOptions().getMemoryMaximumSize());
+            options.getForkOptions()
+                    .setMemoryMaximumSize(source.getForkOptions().getMemoryMaximumSize());
             options.getForkOptions().setJvmArgs(source.getForkOptions().getJvmArgs());
             options.setCompilerArgs(withoutWarningFlags(source.getCompilerArgs()));
             options.setIncremental(false); // the analysis needs the whole program
-            options.setAnnotationProcessorPath(processorPath
-                    .plus(project.files(extract.flatMap(ExtractJavacPlugin::getJar))));
-            options.getGeneratedSourceOutputDirectory().set(layout.getBuildDirectory().dir("smartast4j/generated"));
+            options.setAnnotationProcessorPath(
+                    processorPath.plus(project.files(extract.flatMap(ExtractJavacPlugin::getJar))));
+            options.getGeneratedSourceOutputDirectory()
+                    .set(layout.getBuildDirectory().dir("smartast4j/generated"));
             t.getDestinationDirectory().set(layout.getBuildDirectory().dir("smartast4j/classes"));
 
             SmartAst4jArguments args = project.getObjects().newInstance(SmartAst4jArguments.class);
@@ -117,9 +123,15 @@ public class SmartAst4jGradlePlugin implements Plugin<Project> {
             args.getReportEnumConstants().set(ext.getReportEnumConstants());
             args.getResourceDirs().from(main.getResources().getSourceDirectories());
             for (SourceSet ss : tests) {
-                args.getTestSourceRoots().put(ss.getName(), ss.getJava().getSourceDirectories().getElements()
-                        .map(dirs -> dirs.stream().map(d -> d.getAsFile().getAbsolutePath())
-                                .collect(Collectors.joining(File.pathSeparator))));
+                args.getTestSourceRoots()
+                        .put(
+                                ss.getName(),
+                                ss.getJava()
+                                        .getSourceDirectories()
+                                        .getElements()
+                                        .map(dirs -> dirs.stream()
+                                                .map(d -> d.getAsFile().getAbsolutePath())
+                                                .collect(Collectors.joining(File.pathSeparator))));
             }
             args.getGeneratedDir().set(options.getGeneratedSourceOutputDirectory());
             args.getReport().set(report);
@@ -129,9 +141,11 @@ public class SmartAst4jGradlePlugin implements Plugin<Project> {
             args.getConfigFile().set(layout.getBuildDirectory().file("smartast4j/config.properties"));
             options.getCompilerArgumentProviders().add(args);
 
-            t.getInputs().files(project.files(main.getResources().getSourceDirectories()).getAsFileTree()
-                            .matching(f -> f.include("META-INF/services/**", "META-INF/spring.factories",
-                                    "META-INF/spring/*.imports")))
+            t.getInputs()
+                    .files(project.files(main.getResources().getSourceDirectories())
+                            .getAsFileTree()
+                            .matching(f -> f.include(
+                                    "META-INF/services/**", "META-INF/spring.factories", "META-INF/spring/*.imports")))
                     .withPropertyName("smartast4jResourceEntryPoints")
                     .withPathSensitivity(PathSensitivity.RELATIVE);
             t.getInputs().property("smartast4jFailOnFindings", ext.getFailOnFindings());
@@ -192,7 +206,9 @@ public class SmartAst4jGradlePlugin implements Plugin<Project> {
             }
             long count;
             try {
-                count = Files.readAllLines(file.toPath()).stream().filter(l -> !l.isBlank()).count();
+                count = Files.readAllLines(file.toPath()).stream()
+                        .filter(l -> !l.isBlank())
+                        .count();
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -200,8 +216,8 @@ public class SmartAst4jGradlePlugin implements Plugin<Project> {
                 task.getLogger().info("smartast4j: no unused declarations");
                 return;
             }
-            String message = "smartast4j: " + count + " unused declaration" + (count == 1 ? "" : "s")
-                    + ". Report: " + file.toURI() + " (also .json, .sarif)";
+            String message = "smartast4j: " + count + " unused declaration" + (count == 1 ? "" : "s") + ". Report: "
+                    + file.toURI() + " (also .json, .sarif)";
             if (failOnFindings.get()) throw new GradleException(message);
             task.getLogger().warn(message);
         }

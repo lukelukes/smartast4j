@@ -25,7 +25,9 @@ class AnalyzerTest {
     /** Each case: sources, the exact set of expected findings. Anything extra is a false positive. */
     static Stream<Arguments> cases() {
         return Stream.of(
-                Arguments.of("unused and recursive-only methods", sources("""
+                Arguments.of(
+                        "unused and recursive-only methods",
+                        sources("""
                         package a;
                         public class App {
                             public static void main(String[] args) { used(); }
@@ -33,11 +35,11 @@ class AnalyzerTest {
                             public void neverCalled() { }
                             private int countdown(int n) { return n == 0 ? 0 : countdown(n - 1); }
                         }
-                        """), Set.of(
-                        "method App.neverCalled() is never used",
-                        "method App.countdown(int) is never used")),
-
-                Arguments.of("dead chains are reported transitively", sources("""
+                        """),
+                        Set.of("method App.neverCalled() is never used", "method App.countdown(int) is never used")),
+                Arguments.of(
+                        "dead chains are reported transitively",
+                        sources("""
                         package a;
                         public class App {
                             public static void main(String[] args) { }
@@ -45,12 +47,14 @@ class AnalyzerTest {
                             void b() { c(); }
                             void c() { b(); }
                         }
-                        """), Set.of(
-                        "method App.a() is never used",
-                        "method App.b() is only used by unused code",
-                        "method App.c() is only used by unused code")),
-
-                Arguments.of("fields: read vs write-only vs constants in annotations and switches", sources("""
+                        """),
+                        Set.of(
+                                "method App.a() is never used",
+                                "method App.b() is only used by unused code",
+                                "method App.c() is only used by unused code")),
+                Arguments.of(
+                        "fields: read vs write-only vs constants in annotations and switches",
+                        sources("""
                         package a;
                         public class App {
                             static final String PATH = "/x";
@@ -67,12 +71,14 @@ class AnalyzerTest {
                                 switch (args.length) { case ONE -> System.out.println(app.read); default -> { } }
                             }
                         }
-                        """), Set.of(
-                        "field App.UNUSED_CONSTANT is never used",
-                        "field App.writeOnly is assigned but never read",
-                        "field App.incremented is assigned but never read")),
-
-                Arguments.of("spring entry points, meta-annotations, injection", sources("""
+                        """),
+                        Set.of(
+                                "field App.UNUSED_CONSTANT is never used",
+                                "field App.writeOnly is assigned but never read",
+                                "field App.incremented is assigned but never read")),
+                Arguments.of(
+                        "spring entry points, meta-annotations, injection",
+                        sources("""
                         package a;
                         import org.springframework.web.bind.annotation.*;
                         @RestController
@@ -104,13 +110,15 @@ class AnalyzerTest {
                         """, """
                         package a;
                         public class NotABean { void x() { } }
-                        """), Set.of(
-                        "field Service.injectedButUnread is assigned but never read",
-                        "method Service.unused() is never used",
-                        "method Config.notABean() is never used",
-                        "class a.NotABean is never used")),
-
-                Arguments.of("interface dispatch and library overrides", sources("""
+                        """),
+                        Set.of(
+                                "field Service.injectedButUnread is assigned but never read",
+                                "method Service.unused() is never used",
+                                "method Config.notABean() is never used",
+                                "class a.NotABean is never used")),
+                Arguments.of(
+                        "interface dispatch and library overrides",
+                        sources("""
                         package a;
                         public class App {
                             public static void main(String[] args) {
@@ -136,11 +144,11 @@ class AnalyzerTest {
                             public void unusedOp() { }
                             public void run() { }
                         }
-                        """), Set.of(
-                        "method Shape.unusedOp() is never used",
-                        "method Circle.unusedOp() is never used",
-                        "class a.NeverInstantiated is never used")),
-
+                        """),
+                        Set.of(
+                                "method Shape.unusedOp() is never used",
+                                "method Circle.unusedOp() is never used",
+                                "class a.NeverInstantiated is never used")),
                 Arguments.of("lambdas, method refs, anonymous classes, static imports", sources("""
                         package a;
                         import static a.Util.helper;
@@ -160,17 +168,20 @@ class AnalyzerTest {
                             public static void helper() { }
                         }
                         """), Set.of()),
-
-                Arguments.of("nested types report the outermost unused type only", sources("""
+                Arguments.of(
+                        "nested types report the outermost unused type only",
+                        sources("""
                         package a;
                         public class App {
                             public static void main(String[] args) { new Used(); }
                             static class Used { }
                             static class Unused { void m() { } static class Deeper { } }
                         }
-                        """), Set.of("class a.App.Unused is never used")),
-
-                Arguments.of("suppression, bean conventions, enums, records, serialization, entities", sources("""
+                        """),
+                        Set.of("class a.App.Unused is never used")),
+                Arguments.of(
+                        "suppression, bean conventions, enums, records, serialization, entities",
+                        sources("""
                         package a;
                         public class App {
                             public static void main(String[] args) {
@@ -203,8 +214,8 @@ class AnalyzerTest {
                         package a;
                         @jakarta.persistence.Entity
                         public class Person { private Long id; protected Person(String s) { } public Person() { } }
-                        """), Set.of("method Dto.compute() is never used")),
-
+                        """),
+                        Set.of("method Dto.compute() is never used")),
                 Arguments.of("jackson creators via meta-annotation", sources("""
                         package a;
                         public class App {
@@ -216,8 +227,7 @@ class AnalyzerTest {
                             @com.fasterxml.jackson.annotation.JsonCreator
                             static Payload of(String s) { return new Payload(); }
                         }
-                        """), Set.of())
-        );
+                        """), Set.of()));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -237,7 +247,8 @@ class AnalyzerTest {
                 }
                 """);
         assertEquals(Set.of(), findings(src));
-        assertEquals(Set.of("method App.getName() is never used", "field App.name is only used by unused code"),
+        assertEquals(
+                Set.of("method App.getName() is never used", "field App.name is only used by unused code"),
                 findings(src, "beanConventions=false"));
     }
 
@@ -268,8 +279,12 @@ class AnalyzerTest {
                 package a.gen;
                 public class Generated1 { }
                 """);
-        assertEquals(Set.of("method App.hooked() is never used", "annotation a.Hook is only used by unused code",
-                "class a.gen.Generated1 is never used"), findings(src));
+        assertEquals(
+                Set.of(
+                        "method App.hooked() is never used",
+                        "annotation a.Hook is only used by unused code",
+                        "class a.gen.Generated1 is never used"),
+                findings(src));
         assertEquals(Set.of(), findings(src, "entryPointAnnotations=a.Hook", "excludeClasses=a.gen.**"));
     }
 
@@ -278,8 +293,9 @@ class AnalyzerTest {
         Files.createDirectories(resources.resolve("META-INF/services"));
         Files.writeString(resources.resolve("META-INF/services/java.lang.Runnable"), "# comment\na.Task\n");
         Files.createDirectories(resources.resolve("META-INF/spring"));
-        Files.writeString(resources.resolve(
-                "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports"), "a.AutoConfig\n");
+        Files.writeString(
+                resources.resolve("META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports"),
+                "a.AutoConfig\n");
         var src = sources("""
                 package a;
                 public class Task implements Runnable { public Task() { } public void run() { } }
@@ -338,28 +354,32 @@ class AnalyzerTest {
         String test = "testSourceSet.test=/src/test";
         String it = "testSourceSet.integrationTest=/src/integrationTest";
 
-        assertEquals(Set.of(
-                "method App.unitOnly() is only used from tests (test)",
-                "method App.bothSuites() is only used from tests (integrationTest, test)",
-                "method App.testOnlyAndDeadCode() is only used from tests (test) and unused code",
-                "method App.dead() is never used",
-                "method App.callsHelper() is only used from tests (test)",
-                "method App.calledByTestOnly() is only used by unused code",
-                "method App.reallyUnused() is never used",
-                "class a.TestFixture is never used"), findings(src, test, it));
+        assertEquals(
+                Set.of(
+                        "method App.unitOnly() is only used from tests (test)",
+                        "method App.bothSuites() is only used from tests (integrationTest, test)",
+                        "method App.testOnlyAndDeadCode() is only used from tests (test) and unused code",
+                        "method App.dead() is never used",
+                        "method App.callsHelper() is only used from tests (test)",
+                        "method App.calledByTestOnly() is only used by unused code",
+                        "method App.reallyUnused() is never used",
+                        "class a.TestFixture is never used"),
+                findings(src, test, it));
 
         // Without the roots, test classes are just unreachable main code, so their callees lose the attribution.
-        assertEquals(Set.of(
-                "method App.unitOnly() is only used by unused code",
-                "method App.bothSuites() is only used by unused code",
-                "method App.testOnlyAndDeadCode() is only used by unused code",
-                "method App.dead() is never used",
-                "method App.callsHelper() is only used by unused code",
-                "method App.calledByTestOnly() is only used by unused code",
-                "method App.reallyUnused() is never used",
-                "class a.TestFixture is never used",
-                "class a.AppTest is never used",
-                "class a.AppIT is never used"), findings(src));
+        assertEquals(
+                Set.of(
+                        "method App.unitOnly() is only used by unused code",
+                        "method App.bothSuites() is only used by unused code",
+                        "method App.testOnlyAndDeadCode() is only used by unused code",
+                        "method App.dead() is never used",
+                        "method App.callsHelper() is only used by unused code",
+                        "method App.calledByTestOnly() is only used by unused code",
+                        "method App.reallyUnused() is never used",
+                        "class a.TestFixture is never used",
+                        "class a.AppTest is never used",
+                        "class a.AppIT is never used"),
+                findings(src));
     }
 
     @Test

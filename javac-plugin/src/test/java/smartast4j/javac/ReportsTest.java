@@ -13,7 +13,6 @@ import smartast4j.core.Json;
 import smartast4j.linter.Reports;
 
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +28,7 @@ class ReportsTest {
 
     @TempDir
     static Path dir;
+
     static JsonNode json;
     static JsonNode sarif;
 
@@ -48,8 +48,12 @@ class ReportsTest {
                 package a;
                 class AppTest { void t() { new App().testOnly(); } }
                 """));
-        findings(src, "testSourceSet.test=/src/test", "reportBaseDir=/src",
-                "jsonReport=" + dir.resolve("r.json"), "sarifReport=" + dir.resolve("r.sarif"));
+        findings(
+                src,
+                "testSourceSet.test=/src/test",
+                "reportBaseDir=/src",
+                "jsonReport=" + dir.resolve("r.json"),
+                "sarifReport=" + dir.resolve("r.sarif"));
         json = MAPPER.readTree(dir.resolve("r.json").toFile());
         sarif = MAPPER.readTree(dir.resolve("r.sarif").toFile());
     }
@@ -84,7 +88,8 @@ class ReportsTest {
     @Test
     void sarifValidatesAgainstTheOfficialSchema() throws Exception {
         try (InputStream schemaJson = ReportsTest.class.getResourceAsStream("/sarif-schema-2.1.0.json")) {
-            JsonSchema schema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V4).getSchema(schemaJson);
+            JsonSchema schema =
+                    JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V4).getSchema(schemaJson);
             Set<ValidationMessage> errors = schema.validate(sarif);
             assertEquals(Set.of(), errors);
         }
@@ -95,19 +100,33 @@ class ReportsTest {
         JsonNode run = sarif.get("runs").get(0);
         assertEquals("smartast4j", run.at("/tool/driver/name").asText());
         assertEquals("file:///src/", run.at("/originalUriBaseIds/SRCROOT/uri").asText());
-        assertEquals(List.of("never-used", "only-used-by-unused-code", "assigned-never-read", "only-used-from-tests"),
+        assertEquals(
+                List.of("never-used", "only-used-by-unused-code", "assigned-never-read", "only-used-from-tests"),
                 MAPPER.convertValue(run.at("/tool/driver/rules").findValues("id"), List.class).stream()
-                        .map(n -> ((JsonNode) MAPPER.valueToTree(n)).asText()).toList());
+                        .map(n -> ((JsonNode) MAPPER.valueToTree(n)).asText())
+                        .toList());
         JsonNode result = run.get("results").get(3);
         assertEquals("only-used-from-tests", result.get("ruleId").asText());
         assertEquals(3, result.get("ruleIndex").asInt());
-        assertEquals("a/App.java", result.at("/locations/0/physicalLocation/artifactLocation/uri").asText());
-        assertEquals("SRCROOT", result.at("/locations/0/physicalLocation/artifactLocation/uriBaseId").asText());
-        assertEquals(7, result.at("/locations/0/physicalLocation/region/startLine").asInt());
-        assertEquals(10, result.at("/locations/0/physicalLocation/region/startColumn").asInt());
-        assertEquals("a.App#testOnly()", result.at("/locations/0/logicalLocations/0/fullyQualifiedName").asText());
-        assertEquals("function", result.at("/locations/0/logicalLocations/0/kind").asText());
-        assertEquals("a.App#testOnly()|only-used-from-tests",
+        assertEquals(
+                "a/App.java",
+                result.at("/locations/0/physicalLocation/artifactLocation/uri").asText());
+        assertEquals(
+                "SRCROOT",
+                result.at("/locations/0/physicalLocation/artifactLocation/uriBaseId")
+                        .asText());
+        assertEquals(
+                7, result.at("/locations/0/physicalLocation/region/startLine").asInt());
+        assertEquals(
+                10,
+                result.at("/locations/0/physicalLocation/region/startColumn").asInt());
+        assertEquals(
+                "a.App#testOnly()",
+                result.at("/locations/0/logicalLocations/0/fullyQualifiedName").asText());
+        assertEquals(
+                "function", result.at("/locations/0/logicalLocations/0/kind").asText());
+        assertEquals(
+                "a.App#testOnly()|only-used-from-tests",
                 result.at("/partialFingerprints/smartast4jDeclaration~1v1").asText());
         assertEquals("test", result.at("/properties/testSourceSets/0").asText());
     }
@@ -118,8 +137,14 @@ class ReportsTest {
                 package a;
                 public class App { public static void main(String[] args) { } }
                 """), "jsonReport=" + out.resolve("r.json"), "sarifReport=" + out.resolve("r.sarif"));
-        assertEquals(0, MAPPER.readTree(out.resolve("r.json").toFile()).get("findings").size());
-        assertEquals(0, MAPPER.readTree(out.resolve("r.sarif").toFile()).at("/runs/0/results").size());
+        assertEquals(
+                0,
+                MAPPER.readTree(out.resolve("r.json").toFile()).get("findings").size());
+        assertEquals(
+                0,
+                MAPPER.readTree(out.resolve("r.sarif").toFile())
+                        .at("/runs/0/results")
+                        .size());
     }
 
     @Test

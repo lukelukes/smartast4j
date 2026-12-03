@@ -81,6 +81,7 @@ final class Analyzer implements TaskListener {
     private final Set<Element> written = new HashSet<>();
     /** Main declarations referenced from test code, with the names of the test source sets referencing them. */
     private final Map<Element, Set<String>> testReferences = new HashMap<>();
+
     private final Set<Tree> scannedClasses = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<String> enteredTypes = new HashSet<>();
     private final Set<String> analyzedTypes = new HashSet<>();
@@ -103,7 +104,8 @@ final class Analyzer implements TaskListener {
                 for (Tree decl : e.getCompilationUnit().getTypeDecls()) {
                     if (decl instanceof ClassTree) {
                         Element el = trees.getElement(new TreePath(new TreePath(e.getCompilationUnit()), decl));
-                        if (el instanceof TypeElement te) enteredTypes.add(te.getQualifiedName().toString());
+                        if (el instanceof TypeElement te)
+                            enteredTypes.add(te.getQualifiedName().toString());
                     }
                 }
             }
@@ -125,7 +127,7 @@ final class Analyzer implements TaskListener {
                 Graph graph = buildGraph(nodePaths);
                 report(DeadCodeAnalyzer.analyze(graph, config.lint), nodePaths);
             }
-            default -> { }
+            default -> {}
         }
     }
 
@@ -174,7 +176,8 @@ final class Analyzer implements TaskListener {
         @Override
         public Void visitVariable(VariableTree tree, Void unused) {
             Element el = localDepth == 0 && testSourceSet == null ? trees.getElement(getCurrentPath()) : null;
-            if (el == null || !(el.getKind() == ElementKind.FIELD || el.getKind() == ElementKind.ENUM_CONSTANT)
+            if (el == null
+                    || !(el.getKind() == ElementKind.FIELD || el.getKind() == ElementKind.ENUM_CONSTANT)
                     || !el.getEnclosingElement().equals(origin)) {
                 return super.visitVariable(tree, unused);
             }
@@ -277,8 +280,12 @@ final class Analyzer implements TaskListener {
 
     private static boolean isNodeKind(Element el) {
         ElementKind k = el.getKind();
-        return k.isClass() || k.isInterface() || k == ElementKind.METHOD || k == ElementKind.CONSTRUCTOR
-                || k == ElementKind.FIELD || k == ElementKind.ENUM_CONSTANT;
+        return k.isClass()
+                || k.isInterface()
+                || k == ElementKind.METHOD
+                || k == ElementKind.CONSTRUCTOR
+                || k == ElementKind.FIELD
+                || k == ElementKind.ENUM_CONSTANT;
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -295,7 +302,8 @@ final class Analyzer implements TaskListener {
             builder.addNode(toNode(el, id, path));
             addAnnotationEdges(builder, id, el.getAnnotationMirrors(), expandedAnnotations);
 
-            if (el.getKind() == ElementKind.METHOD && !el.getModifiers().contains(Modifier.STATIC)
+            if (el.getKind() == ElementKind.METHOD
+                    && !el.getModifiers().contains(Modifier.STATIC)
                     && !el.getModifiers().contains(Modifier.PRIVATE)) {
                 TypeElement owner = owner(el);
                 if (owner != null) {
@@ -340,17 +348,21 @@ final class Analyzer implements TaskListener {
 
         TypeElement owner = owner(el);
         String ownerId = owner != null ? owner.getQualifiedName().toString() : null;
-        String binaryName = el instanceof TypeElement te ? elements.getBinaryName(te).toString() : null;
-        Set<String> modifiers = el.getModifiers().stream().map(Modifier::toString).collect(Collectors.toSet());
+        String binaryName =
+                el instanceof TypeElement te ? elements.getBinaryName(te).toString() : null;
+        Set<String> modifiers =
+                el.getModifiers().stream().map(Modifier::toString).collect(Collectors.toSet());
 
         String returnType = null;
         List<String> paramTypes = List.of();
         if (el instanceof ExecutableElement exec) {
             if (el.getKind() == ElementKind.METHOD) {
                 TypeMirror rt = exec.getReturnType();
-                returnType = rt.getKind() == TypeKind.VOID ? "void"
-                        : rt.getKind() == TypeKind.BOOLEAN ? "boolean"
-                        : types.erasure(rt).toString();
+                returnType = rt.getKind() == TypeKind.VOID
+                        ? "void"
+                        : rt.getKind() == TypeKind.BOOLEAN
+                                ? "boolean"
+                                : types.erasure(rt).toString();
             }
             List<String> params = new ArrayList<>();
             for (var p : exec.getParameters()) {
@@ -394,8 +406,8 @@ final class Analyzer implements TaskListener {
                 generated);
     }
 
-    private void addAnnotationEdges(Graph.Builder builder, String sourceId, List<? extends AnnotationMirror> mirrors,
-                                    Set<String> expanded) {
+    private void addAnnotationEdges(
+            Graph.Builder builder, String sourceId, List<? extends AnnotationMirror> mirrors, Set<String> expanded) {
         for (AnnotationMirror am : mirrors) {
             Element annEl = am.getAnnotationType().asElement();
             if (!(annEl instanceof TypeElement te)) continue;
@@ -405,8 +417,7 @@ final class Analyzer implements TaskListener {
         }
     }
 
-    private void expandMetaAnnotations(Graph.Builder builder, TypeElement annType, String annId,
-                                       Set<String> expanded) {
+    private void expandMetaAnnotations(Graph.Builder builder, TypeElement annType, String annId, Set<String> expanded) {
         if (annId.startsWith("java.lang.annotation.") || !expanded.add(annId)) return;
         for (AnnotationMirror meta : annType.getAnnotationMirrors()) {
             Element metaEl = meta.getAnnotationType().asElement();
@@ -443,7 +454,8 @@ final class Analyzer implements TaskListener {
         for (Reports.Finding f : findings) {
             TreePath path = nodePaths.get(f.qualifiedName());
             if (path != null) {
-                trees.printMessage(Diagnostic.Kind.WARNING, TAG + f.message(), path.getLeaf(), path.getCompilationUnit());
+                trees.printMessage(
+                        Diagnostic.Kind.WARNING, TAG + f.message(), path.getLeaf(), path.getCompilationUnit());
             }
         }
         Reports.write(config.report, Reports.text(findings));
@@ -531,7 +543,8 @@ final class Analyzer implements TaskListener {
 
     private static String simpleTypeName(TypeMirror type) {
         if (type instanceof ArrayType array) return simpleTypeName(array.getComponentType()) + "[]";
-        if (type instanceof DeclaredType declared) return declared.asElement().getSimpleName().toString();
+        if (type instanceof DeclaredType declared)
+            return declared.asElement().getSimpleName().toString();
         return type.toString();
     }
 
@@ -545,9 +558,11 @@ final class Analyzer implements TaskListener {
     private long namePosition(CompilationUnitTree cu, Tree leaf, String name) {
         SourcePositions positions = trees.getSourcePositions();
         long start = positions.getStartPosition(cu, leaf);
-        ModifiersTree modifiers = leaf instanceof ClassTree c ? c.getModifiers()
-                : leaf instanceof MethodTree m ? m.getModifiers()
-                : leaf instanceof VariableTree v ? v.getModifiers() : null;
+        ModifiersTree modifiers = leaf instanceof ClassTree c
+                ? c.getModifiers()
+                : leaf instanceof MethodTree m
+                        ? m.getModifiers()
+                        : leaf instanceof VariableTree v ? v.getModifiers() : null;
         if (modifiers != null) start = Math.max(start, positions.getEndPosition(cu, modifiers));
         if (start < 0) return 0;
         CharSequence src = sources.computeIfAbsent(cu, unit -> {

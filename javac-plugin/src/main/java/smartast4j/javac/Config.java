@@ -71,8 +71,8 @@ final class Config {
 
     private void set(String key, String value) {
         if (key.startsWith("testSourceSet.")) {
-            List<Path> roots = testSourceRoots.computeIfAbsent(key.substring("testSourceSet.".length()),
-                    k -> new ArrayList<>());
+            List<Path> roots =
+                    testSourceRoots.computeIfAbsent(key.substring("testSourceSet.".length()), k -> new ArrayList<>());
             for (String dir : value.split(Pattern.quote(File.pathSeparator))) {
                 if (!dir.isBlank()) roots.add(Path.of(dir).toAbsolutePath().normalize());
             }
@@ -90,11 +90,15 @@ final class Config {
                     if (!dir.isBlank()) lint.resourceDirs().add(Path.of(dir));
                 }
             }
-            case "generatedDir" -> generatedDir = value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
+            case "generatedDir" ->
+                generatedDir =
+                        value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
             case "report" -> report = value.isBlank() ? null : Path.of(value);
             case "jsonReport" -> jsonReport = value.isBlank() ? null : Path.of(value);
             case "sarifReport" -> sarifReport = value.isBlank() ? null : Path.of(value);
-            case "reportBaseDir" -> reportBaseDir = value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
+            case "reportBaseDir" ->
+                reportBaseDir =
+                        value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
             default -> throw new IllegalArgumentException("SmartAst4j: unknown option '" + key + "'");
         }
     }

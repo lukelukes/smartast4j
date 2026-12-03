@@ -35,7 +35,8 @@ class SmartAst4jFunctionalTest {
     Path project;
 
     static Stream<String> gradleVersions() {
-        return Arrays.stream(System.getProperty("testGradleVersions").split(",")).map(String::trim);
+        return Arrays.stream(System.getProperty("testGradleVersions").split(","))
+                .map(String::trim);
     }
 
     @ParameterizedTest(name = "Gradle {0}")
@@ -43,10 +44,12 @@ class SmartAst4jFunctionalTest {
     void reportsUnusedAndTestOnlyCodeInASpringLombokProject(String gradleVersion) throws IOException {
         writeFixture("");
 
-        BuildResult first = runner(gradleVersion, "check", "--configuration-cache").build();
+        BuildResult first =
+                runner(gradleVersion, "check", "--configuration-cache").build();
         assertEquals(TaskOutcome.SUCCESS, first.task(":smartast4j").getOutcome());
         assertEquals(new TreeSet<>(EXPECTED), reportMessages());
-        assertTrue(first.getOutput().contains("warning: [smartast4j] method GreetingService.a() is never used"),
+        assertTrue(
+                first.getOutput().contains("warning: [smartast4j] method GreetingService.a() is never used"),
                 first.getOutput());
         assertTrue(first.getOutput().contains("smartast4j: 6 unused declarations"), first.getOutput());
         String json = Files.readString(project.resolve("build/reports/smartast4j/main.json"));
@@ -59,12 +62,15 @@ class SmartAst4jFunctionalTest {
 
         // TestKit's injected plugin classpath prevents configuration cache reuse, so this only checks up-to-date-ness;
         // configuration cache problems would already have failed the first run.
-        BuildResult second = runner(gradleVersion, "check", "--configuration-cache").build();
+        BuildResult second =
+                runner(gradleVersion, "check", "--configuration-cache").build();
         assertEquals(TaskOutcome.UP_TO_DATE, second.task(":smartast4j").getOutcome());
 
-        Files.writeString(project.resolve("build.gradle"), Files.readString(project.resolve("build.gradle"))
-                + "smartast4j { failOnFindings = true }\n");
-        BuildResult failing = runner(gradleVersion, "smartast4j", "--configuration-cache").buildAndFail();
+        Files.writeString(
+                project.resolve("build.gradle"),
+                Files.readString(project.resolve("build.gradle")) + "smartast4j { failOnFindings = true }\n");
+        BuildResult failing =
+                runner(gradleVersion, "smartast4j", "--configuration-cache").buildAndFail();
         assertTrue(failing.getOutput().contains("smartast4j: 6 unused declarations"), failing.getOutput());
     }
 
@@ -80,8 +86,10 @@ class SmartAst4jFunctionalTest {
                 }
                 """);
         Files.writeString(src("demo/KeepMe.java"), "package demo;\npublic @interface KeepMe { }\n");
-        Files.writeString(src("demo/Paths.java"), Files.readString(src("demo/Paths.java"))
-                .replace("static final String UNUSED", "@KeepMe static final String UNUSED"));
+        Files.writeString(
+                src("demo/Paths.java"),
+                Files.readString(src("demo/Paths.java"))
+                        .replace("static final String UNUSED", "@KeepMe static final String UNUSED"));
 
         BuildResult result = runner(gradleVersion, "smartast4j").build();
         assertEquals(TaskOutcome.SUCCESS, result.task(":smartast4j").getOutcome());
@@ -92,10 +100,13 @@ class SmartAst4jFunctionalTest {
         expected.add("method GreetingService.formatForTest(String) is never used"); // tests not compiled
         assertEquals(expected, reportMessages());
 
-        Files.writeString(project.resolve("build.gradle"), Files.readString(project.resolve("build.gradle"))
-                .replace("testSourceSets = []", "testSourceSets = ['test', 'functionalTest']"));
+        Files.writeString(
+                project.resolve("build.gradle"),
+                Files.readString(project.resolve("build.gradle"))
+                        .replace("testSourceSets = []", "testSourceSets = ['test', 'functionalTest']"));
         BuildResult unknown = runner(gradleVersion, "smartast4j").buildAndFail();
-        assertTrue(unknown.getOutput().contains("smartast4j.testSourceSets: no source set 'functionalTest'"),
+        assertTrue(
+                unknown.getOutput().contains("smartast4j.testSourceSets: no source set 'functionalTest'"),
                 unknown.getOutput());
     }
 
@@ -105,7 +116,8 @@ class SmartAst4jFunctionalTest {
                 .withTestKitDir(new File(System.getProperty("testKitDir")))
                 .withProjectDir(project.toFile())
                 .withPluginClasspath()
-                .withArguments(Stream.concat(Stream.of("--stacktrace", "--warning-mode=fail"), Arrays.stream(args)).toList())
+                .withArguments(Stream.concat(Stream.of("--stacktrace", "--warning-mode=fail"), Arrays.stream(args))
+                        .toList())
                 .forwardOutput();
     }
 
@@ -114,7 +126,8 @@ class SmartAst4jFunctionalTest {
         for (String line : lines) {
             assertTrue(line.startsWith(project.toRealPath().toString()) || line.startsWith(project.toString()), line);
         }
-        return lines.stream().map(l -> l.replaceFirst("^.*?\\.java:\\d+:\\d+: ", ""))
+        return lines.stream()
+                .map(l -> l.replaceFirst("^.*?\\.java:\\d+:\\d+: ", ""))
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 

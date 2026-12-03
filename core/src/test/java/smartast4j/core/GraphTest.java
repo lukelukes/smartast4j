@@ -13,11 +13,46 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GraphTest {
     @Test
     void declaredNodeReplacesExternalStub() {
-        Node externalStub = new Node("a.Foo", "a.Foo", NodeKind.CLASS, "a.Foo", "Foo", null,
-                Set.of("public"), null, List.of(), List.of(), null, 0, 0, 0, null, true, false, false, false);
-        Node declared = new Node("a.Foo", "a.Foo", NodeKind.CLASS, "a.Foo", "Foo", null,
-                Set.of("public"), null, List.of(), List.of(), Path.of("/src/a/Foo.java"), 10, 2, 14, "main",
-                false, true, false, false);
+        Node externalStub = new Node(
+                "a.Foo",
+                "a.Foo",
+                NodeKind.CLASS,
+                "a.Foo",
+                "Foo",
+                null,
+                Set.of("public"),
+                null,
+                List.of(),
+                List.of(),
+                null,
+                0,
+                0,
+                0,
+                null,
+                true,
+                false,
+                false,
+                false);
+        Node declared = new Node(
+                "a.Foo",
+                "a.Foo",
+                NodeKind.CLASS,
+                "a.Foo",
+                "Foo",
+                null,
+                Set.of("public"),
+                null,
+                List.of(),
+                List.of(),
+                Path.of("/src/a/Foo.java"),
+                10,
+                2,
+                14,
+                "main",
+                false,
+                true,
+                false,
+                false);
 
         Graph graph = Graph.builder()
                 .addNode(externalStub)

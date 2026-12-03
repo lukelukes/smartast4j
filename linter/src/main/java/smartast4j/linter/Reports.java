@@ -14,13 +14,18 @@ import java.util.Map;
 /** Writes findings as text ({@code path:line:col: message}), JSON and SARIF 2.1.0. */
 public final class Reports {
     public enum Reason {
-        NEVER_USED("never-used", "Declaration is never used",
-                "Nothing in main code references this declaration."),
-        ONLY_USED_BY_UNUSED_CODE("only-used-by-unused-code", "Declaration is only used by unused code",
+        NEVER_USED("never-used", "Declaration is never used", "Nothing in main code references this declaration."),
+        ONLY_USED_BY_UNUSED_CODE(
+                "only-used-by-unused-code",
+                "Declaration is only used by unused code",
                 "Only other unused declarations reference this one; removing them makes it unused too."),
-        ASSIGNED_NEVER_READ("assigned-never-read", "Field is assigned but never read",
+        ASSIGNED_NEVER_READ(
+                "assigned-never-read",
+                "Field is assigned but never read",
                 "The field is written but its value is never read."),
-        ONLY_USED_FROM_TESTS("only-used-from-tests", "Declaration is only used from tests",
+        ONLY_USED_FROM_TESTS(
+                "only-used-from-tests",
+                "Declaration is only used from tests",
                 "Only test source sets reference this declaration; production code never does.");
 
         public final String id;
@@ -41,17 +46,32 @@ public final class Reports {
      * @param testSourceSets       test source sets referencing it, for {@link Reason#ONLY_USED_FROM_TESTS}
      * @param alsoUsedByUnusedCode whether unused main code references it as well
      */
-    public record Finding(Path file, long position, int line, int column, String kind, String name,
-                          String qualifiedName, Reason reason, List<String> testSourceSets,
-                          boolean alsoUsedByUnusedCode, String message) { }
+    public record Finding(
+            Path file,
+            long position,
+            int line,
+            int column,
+            String kind,
+            String name,
+            String qualifiedName,
+            Reason reason,
+            List<String> testSourceSets,
+            boolean alsoUsedByUnusedCode,
+            String message) {}
 
-    private Reports() { }
+    private Reports() {}
 
     public static String text(List<Finding> findings) {
         StringBuilder sb = new StringBuilder();
         for (Finding f : findings) {
-            sb.append(f.file()).append(':').append(f.line()).append(':').append(f.column()).append(": ")
-                    .append(f.message()).append('\n');
+            sb.append(f.file())
+                    .append(':')
+                    .append(f.line())
+                    .append(':')
+                    .append(f.column())
+                    .append(": ")
+                    .append(f.message())
+                    .append('\n');
         }
         return sb.toString();
     }
@@ -102,34 +122,38 @@ public final class Reports {
                     "ruleIndex", f.reason().ordinal(),
                     "level", "warning",
                     "message", map("text", f.message()),
-                    "locations", List.of(map(
-                            "physicalLocation", map(
-                                    "artifactLocation", artifact,
-                                    "region", map("startLine", f.line(), "startColumn", f.column())),
-                            "logicalLocations", List.of(map(
-                                    "fullyQualifiedName", f.qualifiedName(),
-                                    "kind", logicalKind(f.kind()))))),
+                    "locations",
+                            List.of(map(
+                                    "physicalLocation",
+                                            map(
+                                                    "artifactLocation",
+                                                    artifact,
+                                                    "region",
+                                                    map("startLine", f.line(), "startColumn", f.column())),
+                                    "logicalLocations",
+                                            List.of(map(
+                                                    "fullyQualifiedName", f.qualifiedName(),
+                                                    "kind", logicalKind(f.kind()))))),
                     // Keyed on the declaration, so moving code around doesn't open a "new" alert.
                     "partialFingerprints", map("smartast4jDeclaration/v1", f.qualifiedName() + "|" + f.reason().id),
-                    "properties", map(
-                            "kind", f.kind(),
-                            "testSourceSets", f.testSourceSets(),
-                            "alsoUsedByUnusedCode", f.alsoUsedByUnusedCode())));
+                    "properties",
+                            map(
+                                    "kind", f.kind(),
+                                    "testSourceSets", f.testSourceSets(),
+                                    "alsoUsedByUnusedCode", f.alsoUsedByUnusedCode())));
         }
         Map<String, Object> run = new LinkedHashMap<>();
-        run.put("tool", map("driver", map(
-                "name", "smartast4j",
-                "version", version(),
-                "rules", rules)));
+        run.put("tool", map("driver", map("name", "smartast4j", "version", version(), "rules", rules)));
         if (baseDir != null) {
             String uri = baseDir.toUri().toString();
             run.put("originalUriBaseIds", map("SRCROOT", map("uri", uri.endsWith("/") ? uri : uri + "/")));
         }
         run.put("results", results);
         return Json.write(map(
-                "$schema", "https://json.schemastore.org/sarif-2.1.0.json",
-                "version", "2.1.0",
-                "runs", List.of(run))) + "\n";
+                        "$schema", "https://json.schemastore.org/sarif-2.1.0.json",
+                        "version", "2.1.0",
+                        "runs", List.of(run)))
+                + "\n";
     }
 
     public static void write(Path file, String content) {
