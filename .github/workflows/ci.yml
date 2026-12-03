@@ -86,8 +86,8 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
-      - name: Run core, linter, and javac-plugin checks
-        run: ./gradlew :core:check :linter:check :javac-plugin:check --configuration-cache --stacktrace --continue
+      - name: Run spotless, core, linter, and javac-plugin checks
+        run: ./gradlew spotlessCheck :core:check :linter:check :javac-plugin:check --configuration-cache --stacktrace --continue
 
       - name: Verify embedded jar is byte-for-byte reproducible
         run: |

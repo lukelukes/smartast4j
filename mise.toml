@@ -16,10 +16,14 @@ run = "prek install"
 description = "Run all prek hooks across the repository"
 run = "prek run --all-files"
 
+[tasks.format]
+description = "Format Java and Gradle Kotlin DSL sources with Spotless"
+run = "./gradlew spotlessApply"
+
 [tasks.check]
-description = "Run fast Gradle verification (core, linter, javac-plugin, dogfood)"
-run = "./gradlew :core:check :linter:check :javac-plugin:check dogfood --configuration-cache"
+description = "Run fast Gradle verification (spotless, core, linter, javac-plugin, dogfood)"
+run = "./gradlew spotlessCheck :core:check :linter:check :javac-plugin:check dogfood --configuration-cache"
 
 [tasks.check-all]
 description = "Run full Gradle verification including TestKit functional tests"
-run = "./gradlew check dogfood"
+run = "./gradlew spotlessCheck check dogfood"

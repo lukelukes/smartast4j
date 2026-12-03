@@ -1,6 +1,28 @@
 import java.nio.file.Files
 import java.util.Properties
 
+plugins {
+    id("com.diffplug.spotless") version "8.12.0"
+}
+
+repositories {
+    mavenCentral()
+}
+
+spotless {
+    java {
+        target("*/src/**/*.java")
+        removeUnusedImports()
+        palantirJavaFormat()
+        importOrder("", "javax|java", "\\#")
+        formatAnnotations()
+    }
+    kotlinGradle {
+        target("*.gradle.kts", "*/*.gradle.kts")
+        ktlint()
+    }
+}
+
 allprojects {
     group = "smartast4j"
     version = "0.1.0"
@@ -41,21 +63,24 @@ val dogfood by tasks.registering(JavaCompile::class) {
     outputs.file(reportFile).withPropertyName("smartast4jReport")
     outputs.file(sarifFile).withPropertyName("smartast4jSarifReport")
 
-    options.compilerArgumentProviders.add(CommandLineArgumentProvider {
-        val props = Properties().apply {
-            setProperty("resourceDirs", resourceDir.asFile.absolutePath)
-            setProperty("report", reportFile.get().asFile.absolutePath)
-            setProperty("sarifReport", sarifFile.get().asFile.absolutePath)
-            setProperty("reportBaseDir", baseDir.asFile.absolutePath)
-        }
-        val cfg = configFile.get().asFile
-        Files.createDirectories(cfg.parentFile.toPath())
-        Files.newBufferedWriter(cfg.toPath()).use { props.store(it, "smartast4j dogfood config") }
-        listOf(
-            "-Xplugin:SmartAst4j config=${cfg.toURI()}",
-            "-XDshould-stop.ifNoError=FLOW",
-        )
-    })
+    options.compilerArgumentProviders.add(
+        CommandLineArgumentProvider {
+            val props =
+                Properties().apply {
+                    setProperty("resourceDirs", resourceDir.asFile.absolutePath)
+                    setProperty("report", reportFile.get().asFile.absolutePath)
+                    setProperty("sarifReport", sarifFile.get().asFile.absolutePath)
+                    setProperty("reportBaseDir", baseDir.asFile.absolutePath)
+                }
+            val cfg = configFile.get().asFile
+            Files.createDirectories(cfg.parentFile.toPath())
+            Files.newBufferedWriter(cfg.toPath()).use { props.store(it, "smartast4j dogfood config") }
+            listOf(
+                "-Xplugin:SmartAst4j config=${cfg.toURI()}",
+                "-XDshould-stop.ifNoError=FLOW",
+            )
+        },
+    )
 
     val failOnFindings = providers.gradleProperty("dogfoodFailOnFindings").map { it.toBoolean() }.orElse(false)
     inputs.property("dogfoodFailOnFindings", failOnFindings)
@@ -75,8 +100,9 @@ val dogfood by tasks.registering(JavaCompile::class) {
             logger.lifecycle("dogfood: no unused declarations")
             return@doLast
         }
-        val msg = "dogfood: smartast4j found ${findings.size} unused declaration(s):\n" +
-            findings.joinToString("\n")
+        val msg =
+            "dogfood: smartast4j found ${findings.size} unused declaration(s):\n" +
+                findings.joinToString("\n")
         if (failOnFindings.get()) {
             throw GradleException(msg)
         }
