@@ -44,7 +44,7 @@ public final class DeadCodeAnalyzer {
         Map<String, Set<String>> testReferences = new HashMap<>();
 
         for (Edge e : graph.edges()) {
-            if (e.kind() == EdgeKind.REFERENCES) {
+            if (isUsageEdge(e.kind())) {
                 if ("main".equals(e.sourceSet())) {
                     if (e.fromId() != null && e.toId() != null && !e.fromId().equals(e.toId())) {
                         addEdge(refGraph, e.fromId(), e.toId());
@@ -222,6 +222,13 @@ public final class DeadCodeAnalyzer {
             if (cur != node && cur.kind().isType() && unused.contains(cur.id())) return false; // outer type only
         }
         return true;
+    }
+
+    private static boolean isUsageEdge(EdgeKind kind) {
+        return switch (kind) {
+            case REFERENCES, CALLS, INSTANTIATES, READS, EXTENDS, IMPLEMENTS, ANNOTATED_WITH -> true;
+            case WRITES, OVERRIDES -> false;
+        };
     }
 
     private static void addEdge(Map<String, Set<String>> graph, String from, String to) {

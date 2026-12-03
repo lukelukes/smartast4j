@@ -24,6 +24,7 @@ import java.util.Set;
  * @param line             1-based line number of the declaration's name
  * @param column           1-based column number of the declaration's name
  * @param sourceSet        source set name (e.g. {@code "main"}, {@code "test"}), or {@code null} if external
+ * @param module           owning module/project path (e.g. {@code ":core"}), or {@code null} if unknown / external
  * @param external         {@code true} for symbols referenced from libraries / outside the indexed compilation
  * @param explicit         {@code true} when explicitly written in source (not implicit ctor / synthetic record member)
  * @param suppressed       {@code true} when annotated with {@code @SuppressWarnings("unused"|"all"|"UnusedDeclaration")}
@@ -45,6 +46,7 @@ public record Node(
         int line,
         int column,
         String sourceSet,
+        String module,
         boolean external,
         boolean explicit,
         boolean suppressed,
@@ -56,8 +58,77 @@ public record Node(
         recordComponents = recordComponents == null ? List.of() : List.copyOf(recordComponents);
     }
 
+    /** Convenience constructor when {@code module} is not specified. */
+    public Node(
+            String id,
+            String binaryName,
+            NodeKind kind,
+            String name,
+            String simpleName,
+            String ownerId,
+            Set<String> modifiers,
+            String returnType,
+            List<String> paramTypes,
+            List<String> recordComponents,
+            Path file,
+            long position,
+            int line,
+            int column,
+            String sourceSet,
+            boolean external,
+            boolean explicit,
+            boolean suppressed,
+            boolean generated) {
+        this(
+                id,
+                binaryName,
+                kind,
+                name,
+                simpleName,
+                ownerId,
+                modifiers,
+                returnType,
+                paramTypes,
+                recordComponents,
+                file,
+                position,
+                line,
+                column,
+                sourceSet,
+                null,
+                external,
+                explicit,
+                suppressed,
+                generated);
+    }
+
     /** True if this node is a declared production ({@code main}) symbol. */
     public boolean isMain() {
         return !external && "main".equals(sourceSet);
+    }
+
+    /** Returns a copy of this node with {@link #module} set to {@code module}. */
+    public Node withModule(String module) {
+        return new Node(
+                id,
+                binaryName,
+                kind,
+                name,
+                simpleName,
+                ownerId,
+                modifiers,
+                returnType,
+                paramTypes,
+                recordComponents,
+                file,
+                position,
+                line,
+                column,
+                sourceSet,
+                module,
+                external,
+                explicit,
+                suppressed,
+                generated);
     }
 }

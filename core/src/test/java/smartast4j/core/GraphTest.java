@@ -3,11 +3,15 @@ package smartast4j.core;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GraphTest {
@@ -67,9 +71,47 @@ class GraphTest {
     }
 
     @Test
-    void jsonEscapesSpecialCharacters() {
+    void locatedEdgeSubsumesUnlocatedEdgeWithSameTriple() {
+        Edge unlocated = new Edge("a.Sub", "a.Base", EdgeKind.EXTENDS, null);
+        Edge located = new Edge("a.Sub", "a.Base", EdgeKind.EXTENDS, Path.of("/src/a/Sub.java"), 3, 20, "main");
+
+        Graph g1 = Graph.builder().addEdge(unlocated).addEdge(located).build();
+        Graph g2 = Graph.builder().addEdge(located).addEdge(unlocated).build();
+
+        assertEquals(List.of(located), g1.edges());
+        assertEquals(List.of(located), g2.edges());
+    }
+
+    @Test
+    void jsonEscapesAndParsesAllValueTypes() {
         StringBuilder sb = new StringBuilder();
         Json.string("q\"b\\n\n\t\u0001é", sb);
         assertEquals("\"q\\\"b\\\\n\\n\\t\\u0001é\"", sb.toString());
+
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("str", "hello\n\"world\"\\\u0007");
+        map.put("int", 42L);
+        map.put("neg", -7L);
+        map.put("flt", 3.5);
+        map.put("boolT", true);
+        map.put("boolF", false);
+        map.put("nil", null);
+        map.put("arr", List.of("a", 1L, true));
+        map.put("emptyObj", Map.of());
+        map.put("emptyArr", List.of());
+
+        String compact = Json.writeCompact(map);
+        assertFalse(compact.contains("\n"));
+        Map<String, Object> parsed = Json.parseObject(compact);
+        assertEquals(map, parsed);
+        assertNull(parsed.get("nil"));
+    }
+
+    @Test
+    void jsonRejectsMalformedInput() {
+        assertThrows(IllegalArgumentException.class, () -> Json.parse(""));
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("{\"a\":1} trailing"));
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("\"unterminated"));
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("{\"a\":}"));
     }
 }

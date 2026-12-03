@@ -27,6 +27,8 @@ import java.util.regex.Pattern;
  *       reported.
  *   <li>{@code report}, {@code jsonReport}, {@code sarifReport}: output report paths.
  *   <li>{@code reportBaseDir}: paths in JSON and SARIF reports are made relative to this (usually the repo root).
+ *   <li>{@code graphOut}: optional output path for the serialized {@code graph.jsonl} semantic graph.
+ *   <li>{@code module}: optional owning module name (e.g. {@code :core}) stamped onto declared graph nodes.
  *   <li>{@code testSourceSet.<name>}: path-separated source roots of a test source set.
  * </ul>
  */
@@ -38,6 +40,8 @@ final class Config {
     Path jsonReport;
     Path sarifReport;
     Path reportBaseDir;
+    Path graphOut;
+    String module;
 
     static Config parse(String... args) {
         Config config = new Config();
@@ -99,6 +103,8 @@ final class Config {
             case "reportBaseDir" ->
                 reportBaseDir =
                         value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
+            case "graphOut" -> graphOut = value.isBlank() ? null : Path.of(value);
+            case "module" -> module = value.isBlank() ? null : value;
             default -> throw new IllegalArgumentException("SmartAst4j: unknown option '" + key + "'");
         }
     }

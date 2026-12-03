@@ -65,17 +65,34 @@ final class Harness {
     record Result(Set<String> findings, List<String> errors) {}
 
     static Result run(Map<String, String> sources, String... options) {
+        return runInternal(sources, null, List.of(), true, options);
+    }
+
+    /** Compiles sources emitting class files into {@code classesOut} so downstream modules can compile against them. */
+    static Result runWithClassesOut(
+            Map<String, String> sources, Path classesOut, List<Path> extraClasspath, String... options) {
+        return runInternal(sources, classesOut, extraClasspath, false, options);
+    }
+
+    private static Result runInternal(
+            Map<String, String> sources,
+            Path classesOut,
+            List<Path> extraClasspath,
+            boolean stopAtFlow,
+            String... options) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         try (StandardJavaFileManager fm = compiler.getStandardFileManager(diagnostics, Locale.ROOT, null)) {
-            Path out = Files.createTempDirectory("smartast4j-out");
-            List<String> args = List.of(
-                    "-d",
-                    out.toString(),
-                    "-classpath",
-                    stubs().toString(),
-                    "-proc:none",
-                    "-XDshould-stop.ifNoError=FLOW");
+            Path out = classesOut != null
+                    ? Files.createDirectories(classesOut)
+                    : Files.createTempDirectory("smartast4j-out");
+            StringBuilder cp = new StringBuilder(stubs().toString());
+            for (Path entry : extraClasspath) {
+                cp.append(java.io.File.pathSeparator).append(entry);
+            }
+            List<String> args =
+                    new ArrayList<>(List.of("-d", out.toString(), "-classpath", cp.toString(), "-proc:none"));
+            if (stopAtFlow) args.add("-XDshould-stop.ifNoError=FLOW");
             JavacTask task = (JavacTask) compiler.getTask(null, fm, diagnostics, args, null, toFiles(sources));
             new SmartAst4jJavacPlugin().init(task, options);
             task.call();
