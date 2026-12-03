@@ -87,7 +87,7 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       - name: Run checks
-        run: ./gradlew spotlessCheck :core:check :linter:check :javac-plugin:check --configuration-cache --stacktrace --continue
+        run: ./gradlew spotlessCheck :core:check :linter:check :javac-plugin:check :cli:check --configuration-cache --stacktrace --continue
 
       - name: Verify embedded jar is byte-for-byte reproducible
         run: |
@@ -116,6 +116,7 @@ jobs:
             core/build/reports/tests
             linter/build/reports/tests
             javac-plugin/build/reports/tests
+            cli/build/reports/tests
           if-no-files-found: ignore
           retention-days: 7
 
