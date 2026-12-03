@@ -13,10 +13,10 @@ repositories { mavenCentral() }
 dependencies {
     implementation(project(":core"))
     implementation(project(":linter"))
-    testImplementation(platform("org.junit:junit-bom:5.11.4"))
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.junit.jupiter:junit-jupiter-params")
-    testImplementation("com.networknt:json-schema-validator:1.5.6") // validates SARIF output; brings Jackson
+    testImplementation("com.networknt:json-schema-validator:3.0.9") // validates SARIF output; brings Jackson
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

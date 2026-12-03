@@ -17,7 +17,7 @@ val embeddedJavacPlugin by configurations.creating {
 
 dependencies {
     embeddedJavacPlugin(project(path = ":javac-plugin", configuration = "embedded"))
-    testImplementation(platform("org.junit:junit-bom:5.11.4"))
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.junit.jupiter:junit-jupiter-params")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
